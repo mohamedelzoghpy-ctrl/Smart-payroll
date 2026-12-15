@@ -41,6 +41,15 @@ type EmployeeAdvance = {
   startDeductionDate: string
 }
 
+type PayrollEmployeeStatus = {
+  employeeId: number
+  periodKey: string
+  status: 'مستحق للصرف' | 'مصروف' | 'معلق'
+  paidAmount: number
+  paidDate: string
+  reason: string
+}
+
 const employeesSeed: Employee[] = [
   { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, extra: 400, advances: 500, deductions: 250, status: 'نشط', initials: 'أم', notes: '' },
   { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, extra: 300, advances: 300, deductions: 150, status: 'نشط', initials: 'سع', notes: '' },
@@ -148,6 +157,13 @@ function App() {
     }
   })
   const [payrollPeriodStatus, setPayrollPeriodStatus] = useState('')
+  const [payrollEmployeeStatuses, setPayrollEmployeeStatuses] = useState<PayrollEmployeeStatus[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('smartPayrollEmployeeStatuses') || '[]')
+    } catch {
+      return []
+    }
+  })
   const [attendanceBranch, setAttendanceBranch] = useState(branches[0] || 'الفرع الرئيسي')
   const [attendanceStartDate, setAttendanceStartDate] = useState('2026-12-01')
   const [attendanceEndDate, setAttendanceEndDate] = useState('2026-12-31')
@@ -222,6 +238,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('smartPayrollArchives', JSON.stringify(payrollArchives))
   }, [payrollArchives])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollEmployeeStatuses', JSON.stringify(payrollEmployeeStatuses))
+  }, [payrollEmployeeStatuses])
 
   const filteredEmployees = useMemo(
     () => employees.filter((employee) => {
@@ -302,10 +322,33 @@ function App() {
   const netPayroll = payrollStatsEmployees.reduce((total, employee) => total + getPayrollNet(employee), 0)
   const currentPeriodKey = `${payrollStartDate}_${payrollEndDate}_${selectedPayrollBranch}`
   const isPayrollPeriodClosed = Boolean(payrollArchives[currentPeriodKey])
+  const getPayrollEmployeeStatus = (employeeId: number) =>
+    payrollEmployeeStatuses.find(
+      (item) => item.employeeId === employeeId && item.periodKey === currentPeriodKey,
+    )
+  const updatePayrollEmployeeStatus = (
+    employeeId: number,
+    status: PayrollEmployeeStatus['status'],
+    paidAmount = 0,
+    paidDate = '',
+    reason = '',
+  ) => {
+    setPayrollEmployeeStatuses((current) => [
+      ...current.filter((item) => !(item.employeeId === employeeId && item.periodKey === currentPeriodKey)),
+      { employeeId, periodKey: currentPeriodKey, status, paidAmount, paidDate, reason },
+    ])
+  }
 
   const closePayrollPeriod = () => {
     if (isPayrollPeriodClosed) {
       setPayrollPeriodStatus('هذه الفترة مؤرشفة ومغلقة بالفعل.')
+      return
+    }
+    const suspendedEmployees = payrollStatsEmployees.filter((employee) =>
+      getPayrollEmployeeStatus(employee.id)?.status === 'معلق',
+    )
+    if (suspendedEmployees.length > 0) {
+      setPayrollPeriodStatus(`لا يمكن إغلاق الفترة؛ يوجد ${suspendedEmployees.length} موظفًا بحالة معلق.`)
       return
     }
     const periodRows = payrollStatsEmployees.map((employee) => ({
@@ -994,7 +1037,7 @@ function App() {
                       </div>
                     </div>
                     <div className="employee-table-card payroll-table">
-                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>عدد أيام العمل</span><span>المستحق</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span><span>الملاحظات</span></div>
+                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>أيام العمل</span><span>المستحق</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span><span>حالة الصرف</span><span>الملاحظات</span></div>
                       {branchEmployees.map((employee) => (
                         <div className="table-row full" key={employee.id}>
                           <EmployeeIdentity employee={employee} />
@@ -1005,6 +1048,29 @@ function App() {
                           <span>{formatNumber(getAdvanceTotal(employee))} ج.م</span>
                           <span>{formatNumber(getAdjustmentTotals(employee).deduction)} ج.م</span>
                           <strong>{formatNumber(getPayrollNet(employee))} ج.م</strong>
+                          <select
+                            className="payroll-status-select"
+                            value={getPayrollEmployeeStatus(employee.id)?.status || 'مستحق للصرف'}
+                            onChange={(event) => {
+                              const status = event.target.value as PayrollEmployeeStatus['status']
+                              if (status === 'مصروف') {
+                                const paidAmount = window.prompt('المبلغ المدفوع:', String(getPayrollNet(employee)))
+                                if (paidAmount === null) return
+                                const paidDate = window.prompt('تاريخ الصرف:', payrollEndDate)
+                                updatePayrollEmployeeStatus(employee.id, status, Number(paidAmount) || 0, paidDate || payrollEndDate)
+                              } else if (status === 'معلق') {
+                                const reason = window.prompt('سبب التعليق:')
+                                if (reason === null) return
+                                updatePayrollEmployeeStatus(employee.id, status, 0, '', reason)
+                              } else {
+                                updatePayrollEmployeeStatus(employee.id, status)
+                              }
+                            }}
+                          >
+                            <option>مستحق للصرف</option>
+                            <option>مصروف</option>
+                            <option>معلق</option>
+                          </select>
                           <span>{employee.notes || '—'}</span>
                         </div>
                       ))}
