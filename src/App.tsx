@@ -54,6 +54,7 @@ function App() {
     }
   })
   const [settingsSaved, setSettingsSaved] = useState(false)
+  const [importMessage, setImportMessage] = useState('')
 
   useEffect(() => {
     localStorage.setItem('smartPayrollCompanyName', companyName)
@@ -105,6 +106,103 @@ function App() {
   const openEditModal = (employee: Employee) => {
     setEditingEmployee(employee)
     setShowEmployeeModal(true)
+  }
+
+  const downloadExcelFile = (filename: string, rows: (string | number)[][]) => {
+    const csv = rows.map((row) => row.map((cell) => {
+      const value = String(cell)
+      return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+    }).join(',')).join('\n')
+    const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  const exportEmployees = () => {
+    downloadExcelFile('employees.csv', [
+      ['الاسم', 'المسمى الوظيفي', 'القسم', 'الفرع', 'الراتب الأساسي', 'الحالة'],
+      ...employees.map((employee) => [employee.name, employee.role, employee.department, employee.branch, employee.salary, employee.status]),
+    ])
+  }
+
+  const downloadTemplate = () => {
+    downloadExcelFile('employees-template.csv', [
+      ['الاسم', 'المسمى الوظيفي', 'القسم', 'الفرع', 'الراتب الأساسي', 'الحالة'],
+      ['مثال: ليلى أحمد', 'محاسب', 'المالية', branches[0] || 'الفرع الرئيسي', 8000, 'نشط'],
+    ])
+  }
+
+  const parseCsvLine = (line: string) => {
+    const values: string[] = []
+    let current = ''
+    let quoted = false
+    for (let index = 0; index < line.length; index += 1) {
+      const character = line[index]
+      if (character === '"') {
+        quoted = !quoted
+      } else if (character === ',' && !quoted) {
+        values.push(current.trim())
+        current = ''
+      } else {
+        current += character
+      }
+    }
+    values.push(current.trim())
+    return values
+  }
+
+  const importEmployees = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const text = await file.text()
+    const lines = text.replace(/^\ufeff/, '').split(/\r?\n/).filter((line) => line.trim())
+    if (lines.length < 2) {
+      setImportMessage('لا توجد بيانات موظفين في الملف.')
+      event.target.value = ''
+      return
+    }
+    const header = parseCsvLine(lines[0])
+    const nameIndex = header.findIndex((value) => value.includes('الاسم'))
+    const roleIndex = header.findIndex((value) => value.includes('المسمى'))
+    const departmentIndex = header.findIndex((value) => value.includes('القسم'))
+    const branchIndex = header.findIndex((value) => value.includes('الفرع'))
+    const salaryIndex = header.findIndex((value) => value.includes('الراتب'))
+    const statusIndex = header.findIndex((value) => value.includes('الحالة'))
+    if ([nameIndex, roleIndex, departmentIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
+      setImportMessage('تأكد أن عنوان الأعمدة يطابق قالب الموظفين.')
+      event.target.value = ''
+      return
+    }
+    const imported = lines.slice(1).map((line, index) => {
+      const values = parseCsvLine(line)
+      const name = values[nameIndex]?.trim()
+      if (!name) return null
+      const salary = Number(String(values[salaryIndex] || '0').replace(/[^\d.-]/g, ''))
+      const status = statusIndex >= 0 && values[statusIndex]?.trim() === 'إجازة' ? 'إجازة' : 'نشط'
+      return {
+        id: Date.now() + index,
+        name,
+        role: values[roleIndex]?.trim() || 'موظف',
+        department: values[departmentIndex]?.trim() || 'عام',
+        branch: values[branchIndex]?.trim() || branches[0] || 'الفرع الرئيسي',
+        salary: Number.isFinite(salary) ? salary : 0,
+        status: status as Employee['status'],
+        initials: name.slice(0, 2),
+      }
+    }).filter((employee): employee is Employee => employee !== null)
+    if (imported.length === 0) {
+      setImportMessage('لم يتم العثور على موظفين صالحين.')
+    } else {
+      setEmployees((current) => [...current, ...imported])
+      setImportMessage(`تم استيراد ${imported.length} موظفًا بنجاح.`)
+    }
+    event.target.value = ''
   }
 
   return (
@@ -216,8 +314,19 @@ function App() {
         {page === 'employees' && (
           <div className="content">
             <div className="page-actions">
-              <button className="primary-button" onClick={openAddModal}>+ إضافة موظف</button>
+              <div className="employee-actions-right">
+                <button className="primary-button" onClick={openAddModal}>+ إضافة موظف</button>
+                <button className="secondary-button" onClick={downloadTemplate}>↓ تحميل القالب Excel</button>
+              </div>
+              <div className="employee-actions-left">
+                <label className="secondary-button import-button">
+                  ↑ استيراد الموظفين
+                  <input type="file" accept=".csv,text/csv" onChange={importEmployees} />
+                </label>
+                <button className="secondary-button" onClick={exportEmployees}>↓ تصدير الموظفين</button>
+              </div>
             </div>
+            {importMessage && <div className="import-message">{importMessage}</div>}
             <div className="card employee-table-card">
               <div className="table-header">
                 <span>الموظف</span><span>القسم</span><span>الفرع</span><span>الراتب الأساسي</span><span>الحالة</span><span />
