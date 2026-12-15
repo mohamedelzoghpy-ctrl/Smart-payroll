@@ -40,6 +40,7 @@
 .content { padding:24px 34px 40px; }
 .overview-company-card { display:grid; grid-template-columns:48px minmax(0,1fr) auto; align-items:center; gap:14px; margin-bottom:18px; padding:18px 22px; }.overview-company-card .brand-mark { width:48px; height:48px; }.overview-company-details { min-width:0; }.overview-company-details>span { color:#8c91a0; font-size:11px; }.overview-company-details h2 { margin:4px 0; color:#25253a; font-size:18px; overflow-wrap:anywhere; }.overview-company-details p { margin:0; color:#8c91a0; font-size:11px; }
 .stats-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:18px; }
+.overview-stats-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .card { background:#fff; border:1px solid #edf0f5; border-radius:14px; box-shadow:0 3px 12px rgba(27,31,59,.025); }
 .stat-card { min-height:126px; display:flex; align-items:center; gap:13px; padding:18px; }
 .stat-icon { flex:none; width:48px; height:48px; border-radius:12px; display:grid; place-items:center; font-size:20px; }
@@ -48,14 +49,14 @@
 .stat-card strong { display:block; color:#24243a; font-size:21px; direction:ltr; text-align:right; }
 .stat-card span { display:block; margin-top:7px; color:#a1a5b2; font-size:10px; }
 .dashboard-grid { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(280px,.75fr); gap:18px; }
-.payroll-chart { min-height:300px; }.attendance-card { min-height:300px; }.recent-card,.leaves-card { min-height:244px; }
+.payroll-chart { min-height:300px; }.attendance-card { min-height:300px; }.recent-card { grid-column:1 / -1; min-height:244px; }
 .card-header { height:70px; display:flex; align-items:center; justify-content:space-between; padding:0 18px; border-bottom:1px solid #f0f1f5; }
 .card-header h2 { margin:0 0 4px; font-size:15px; color:#26263b; }.card-header p { margin:0; color:#a1a5b1; font-size:10px; }
 .select-button,.link-button { border:0; background:transparent; color:#777b8c; font-size:11px; }.link-button { color:#625be6; }
 .chart { height:240px; display:flex; align-items:flex-end; gap:18px; padding:20px 26px 14px; direction:ltr; }
 .bar-column { flex:1; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:8px; }.bar-column span { color:#9da2af; font-size:9px; direction:rtl; }
 .bar-track { width:100%; max-width:42px; height:160px; display:flex; align-items:flex-end; border-radius:8px 8px 3px 3px; background:#f4f3fb; overflow:hidden; }.bar { width:100%; border-radius:8px 8px 3px 3px; background:linear-gradient(180deg,#7770ed,#aaa4f7); }
-.bar-column .chart-value { max-width:100%; color:#777d8d; font-size:8px; font-weight:600; white-space:nowrap; }.dot.gray { background:#c9cdd7; }.dashboard-leave-list { padding:8px 18px; }.dashboard-leave-row { min-height:46px; display:flex; align-items:center; justify-content:space-between; gap:10px; border-bottom:1px solid #f0f1f5; font-size:11px; }.dashboard-leave-row:last-child { border-bottom:0; }.dashboard-leave-row strong { color:#393d50; }.dashboard-leave-row span { color:#9298a7; }.dashboard-leave-list .empty-state { padding:26px 10px; font-size:11px; }
+.bar-column .chart-value { max-width:100%; color:#777d8d; font-size:8px; font-weight:600; white-space:nowrap; }.dot.gray { background:#c9cdd7; }
 .donut { width:145px; height:145px; margin:18px auto 10px; border-radius:50%; display:grid; place-items:center; background:conic-gradient(#5dca8b 0 93%,#f2bd5e 93% 97%,#ec7a7a 97% 100%); }
 .donut::before { content:''; width:102px; height:102px; border-radius:50%; background:#fff; position:absolute; }.donut-center { position:relative; z-index:1; text-align:center; }.donut-center strong,.donut-center span { display:block; }.donut-center strong { font-size:24px; }.donut-center span { color:#9da2af; font-size:10px; }
 .attendance-legend { display:flex; justify-content:center; gap:20px; direction:rtl; }.attendance-legend span { color:#878d9d; font-size:10px; }.attendance-legend strong { color:#25253a; margin-right:3px; }.dot { width:7px; height:7px; display:inline-block; border-radius:50%; margin-left:5px; }.dot.green { background:#5dca8b; }.dot.orange { background:#f2bd5e; }.dot.red { background:#ec7a7a; }

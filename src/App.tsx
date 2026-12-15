@@ -740,7 +740,6 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
   const attendanceGradient = activeEmployees.length > 0
     ? `conic-gradient(#5dca8b 0 ${(presentToday / activeEmployees.length) * 100}%, #ec7a7a ${(presentToday / activeEmployees.length) * 100}% ${((presentToday + absentToday) / activeEmployees.length) * 100}%, #e8eaf0 ${((presentToday + absentToday) / activeEmployees.length) * 100}% 100%)`
     : 'conic-gradient(#e8eaf0 0 100%)'
-  const employeesOnLeave = employees.filter((employee) => employee.status === 'إجازة')
   const getPayrollEmployeeStatus = (employeeId: number) =>
     payrollEmployeeStatuses.find(
       (item) => item.employeeId === employeeId && item.periodKey === currentPeriodKey,
@@ -1397,10 +1396,9 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
                 </button>
               )}
             </section>
-            <section className="stats-grid">
+            <section className="stats-grid overview-stats-grid">
               <StatCard label="إجمالي الموظفين" value={String(employees.length)} detail="الموظفون المسجلون" icon="♙" tone="violet" />
               <StatCard label="حاضرون اليوم" value={String(presentToday)} detail={`تم تسجيل الحضور لـ ${trackedToday} من ${activeEmployees.length}`} icon="✓" tone="green" />
-              <StatCard label="موظفون في إجازة" value={String(employeesOnLeave.length)} detail="حسب حالة الموظف المسجلة" icon="☼" tone="orange" />
               <StatCard label="صافي الرواتب" value={`${formatNumber(Math.round(overviewNetPayroll))} ج.م`} detail={formatPeriodLabel(payrollStartDate, payrollEndDate)} icon="₪" tone="blue" />
             </section>
 
@@ -1450,21 +1448,6 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
                 </div>
               </div>
 
-              <div className="card leaves-card">
-                <div className="card-header">
-                  <div><h2>الموظفون في إجازة</h2><p>من حالات الموظفين المسجلة</p></div>
-                  <button className="link-button" onClick={() => setPage('employees')}>عرض الموظفين</button>
-                </div>
-                <div className="dashboard-leave-list">
-                  {employeesOnLeave.map((employee) => (
-                    <div className="dashboard-leave-row" key={employee.id}>
-                      <strong>{employee.name}</strong>
-                      <span>{employee.branch}</span>
-                    </div>
-                  ))}
-                  {employeesOnLeave.length === 0 && <p className="empty-state">لا يوجد موظفون مسجلون في إجازة.</p>}
-                </div>
-              </div>
             </section>
           </div>
         )}
