@@ -402,10 +402,7 @@ function App() {
                 event.preventDefault()
                 const form = new FormData(event.currentTarget)
                 const nextCompanyName = String(form.get('companyName') || '').trim()
-                const nextBranches = String(form.get('branches') || '')
-                  .split('\n')
-                  .map((branch) => branch.trim())
-                  .filter(Boolean)
+                const nextBranches = branches.map((branch) => branch.trim()).filter(Boolean)
                 if (!nextCompanyName || nextBranches.length === 0) return
                 setCompanyName(nextCompanyName)
                 setBranches(nextBranches)
@@ -417,16 +414,44 @@ function App() {
               </div>
               <div className="settings-form">
                 <label>اسم الشركة<input name="companyName" required defaultValue={companyName} /></label>
-                <label>الفروع
-                  <textarea
-                    name="branches"
-                    required
-                    defaultValue={branches.join('\n')}
-                    rows={7}
-                    placeholder={'الفرع الرئيسي\nفرع القاهرة\nفرع الإسكندرية'}
-                  />
-                  <small>ضع اسم فرع واحد في كل سطر.</small>
-                </label>
+                <div className="branches-section">
+                  <div className="branches-header">
+                    <span>الفروع</span>
+                    <button
+                      type="button"
+                      className="secondary-button add-branch-button"
+                      onClick={() => setBranches((current) => [...current, `فرع جديد ${current.length + 1}`])}
+                    >
+                      + إضافة فرع
+                    </button>
+                  </div>
+                  <div className="branches-grid">
+                    {branches.map((branch, index) => (
+                      <div className="branch-card" key={`${index}-${branch}`}>
+                        <label>
+                          <span>اسم الفرع</span>
+                          <input
+                            value={branch}
+                            onChange={(event) => {
+                              const value = event.target.value
+                              setBranches((current) => current.map((item, itemIndex) => itemIndex === index ? value : item))
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="remove-branch-button"
+                          title="حذف الفرع"
+                          disabled={branches.length === 1}
+                          onClick={() => setBranches((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  {branches.length === 1 && <small>يجب الاحتفاظ بفرع واحد على الأقل.</small>}
+                </div>
                 {settingsSaved && <div className="settings-success">تم حفظ بيانات الشركة والفروع.</div>}
                 <div className="modal-actions"><button className="primary-button" type="submit">حفظ الإعدادات</button></div>
               </div>
