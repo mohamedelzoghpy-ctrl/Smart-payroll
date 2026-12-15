@@ -119,6 +119,9 @@ function App() {
     }
   })
   const [settingsSaved, setSettingsSaved] = useState(false)
+  const [adjustmentEmployeeName, setAdjustmentEmployeeName] = useState('')
+  const [adjustmentUnit, setAdjustmentUnit] = useState<'يوم' | 'ساعة'>('ساعة')
+  const [adjustmentQuantity, setAdjustmentQuantity] = useState('')
   const [workHoursPerDay, setWorkHoursPerDay] = useState(() =>
     Number(localStorage.getItem('smartPayrollWorkHoursPerDay')) || 8,
   )
@@ -269,6 +272,19 @@ function App() {
     getAdvanceTotal(employee)
 
   const netPayroll = employees.reduce((total, employee) => total + getPayrollNet(employee), 0)
+  const previewAdjustmentEmployee = employees.find((employee) =>
+    `${employee.name} - ${employee.branch}` === adjustmentEmployeeName ||
+    employee.name === adjustmentEmployeeName,
+  )
+  const previewAdjustmentAmount = previewAdjustmentEmployee
+    ? calculateAdjustmentAmount(
+        previewAdjustmentEmployee,
+        adjustmentUnit,
+        Number(adjustmentQuantity) || 0,
+        workHoursPerDay,
+        workDaysPerMonth,
+      )
+    : 0
 
   const addEmployee = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -760,6 +776,9 @@ function App() {
                   },
                 ])
                 event.currentTarget.reset()
+                setAdjustmentEmployeeName('')
+                setAdjustmentUnit('ساعة')
+                setAdjustmentQuantity('')
               }}
             >
               <div className="card-header">
@@ -773,6 +792,8 @@ function App() {
                     required
                     autoComplete="off"
                     placeholder="ابحث باسم الموظف"
+                    value={adjustmentEmployeeName}
+                    onChange={(event) => setAdjustmentEmployeeName(event.target.value)}
                   />
                   <datalist id="employeeNames">
                     {employees.map((employee) => (
@@ -788,12 +809,16 @@ function App() {
                 </label>
                 <label>التاريخ<input name="date" type="date" required /></label>
                 <label>الوحدة
-                  <select name="unit" required>
+                  <select name="unit" required value={adjustmentUnit} onChange={(event) => setAdjustmentUnit(event.target.value as 'يوم' | 'ساعة')}>
                     <option>ساعة</option>
                     <option>يوم</option>
                   </select>
                 </label>
-                <label>العدد<input name="quantity" type="number" min="0.25" step="0.25" required placeholder="مثال: 2" /></label>
+                <div className="adjustment-calculated-box">
+                  <span>المبلغ المحسوب</span>
+                  <strong>{formatNumber(previewAdjustmentAmount)} ج.م</strong>
+                </div>
+                <label>العدد<input name="quantity" type="number" min="0.25" step="0.25" required placeholder="مثال: 2" value={adjustmentQuantity} onChange={(event) => setAdjustmentQuantity(event.target.value)} /></label>
                 <button type="submit" className="primary-button adjustment-submit">حفظ السجل</button>
               </div>
             </form>
