@@ -118,14 +118,6 @@ type CarriedPayrollBalance = {
   reason: string
 }
 
-const employeesSeed: Employee[] = [
-  { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, extra: 400, advances: 500, deductions: 250, status: 'نشط', initials: 'أم', notes: '' },
-  { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, extra: 300, advances: 300, deductions: 150, status: 'نشط', initials: 'سع', notes: '' },
-  { id: 3, name: 'محمود حسن', department: 'المالية', branch: 'فرع الجيزة', salary: 14500, workDays: 26, extra: 600, advances: 0, deductions: 300, status: 'إجازة', initials: 'مح', notes: '' },
-  { id: 4, name: 'نور خالد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 13200, workDays: 25, extra: 350, advances: 400, deductions: 200, status: 'نشط', initials: 'نخ', notes: '' },
-  { id: 5, name: 'يوسف إبراهيم', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, workDays: 26, extra: 250, advances: 250, deductions: 180, status: 'نشط', initials: 'يإ', notes: '' },
-]
-
 let appStateSaveQueue: Promise<unknown> = Promise.resolve()
 
 function saveAppState(state: Record<string, unknown>) {
@@ -314,7 +306,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     return { key: toLocalDateKey(today), label: today.toLocaleDateString('ar-EG') }
   })
   const [employees, setEmployees] = useState<Employee[]>(() =>
-    getStoredState(initialState, 'smartPayrollEmployees', employeesSeed, (value): value is Employee[] => Array.isArray(value)),
+    getStoredState(initialState, 'smartPayrollEmployees', [], (value): value is Employee[] => Array.isArray(value)),
   )
   const [search, setSearch] = useState('')
   const [employeeNameSearch, setEmployeeNameSearch] = useState('')
@@ -327,10 +319,9 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
   const [companyName, setCompanyName] = useState(() =>
     getStoredState(initialState, 'smartPayrollCompanyName', '', (value): value is string => typeof value === 'string'),
   )
-  const [branches, setBranches] = useState(() => {
-    const storedBranches = getStoredState(initialState, 'smartPayrollBranches', [], isStringArray)
-    return storedBranches.length > 0 ? storedBranches : ['الفرع الرئيسي', 'فرع القاهرة', 'فرع الجيزة', 'فرع الإسكندرية']
-  })
+  const [branches, setBranches] = useState(() =>
+    getStoredState(initialState, 'smartPayrollBranches', [], isStringArray),
+  )
   const branchInputToFocus = useRef<number | null>(null)
   const [settingsSaved, setSettingsSaved] = useState(false)
   const [settingsError, setSettingsError] = useState('')
@@ -365,7 +356,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
   const [carriedBalances, setCarriedBalances] = useState<CarriedPayrollBalance[]>(() =>
     getStoredState(initialState, 'smartPayrollCarriedBalances', [], (value): value is CarriedPayrollBalance[] => Array.isArray(value)),
   )
-  const [attendanceBranch, setAttendanceBranch] = useState(branches[0] || 'الفرع الرئيسي')
+  const [attendanceBranch, setAttendanceBranch] = useState(branches[0] || '')
   const [attendanceRecords, setAttendanceRecords] = useState<Record<string, boolean>>(() =>
     getStoredState(initialState, 'smartPayrollAttendance', {}, isObjectRecord) as Record<string, boolean>,
   )
@@ -969,7 +960,11 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     const name = String(form.get('name') || '').trim()
     if (!name) return
     const department = String(form.get('department') || 'عام')
-    const branch = String(form.get('branch') || branches[0] || 'الفرع الرئيسي')
+    const branch = String(form.get('branch') || branches[0] || '')
+    if (!branch) {
+      setEmployeeFormError('أضف فرعًا من الإعدادات قبل تسجيل الموظفين.')
+      return
+    }
     const salary = Number(normalizeNumerals(String(form.get('salary') || '0')))
     const workDays = Number(normalizeNumerals(String(form.get('workDays') || '26')))
     if (!Number.isFinite(salary) || salary < 0 || !Number.isFinite(workDays) || workDays < 0 || workDays > 31) {
@@ -1246,7 +1241,6 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
   const downloadTemplate = () => {
     downloadExcelFile('employees-template.csv', [
       ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'الراتب'],
-      ['EMP-001', 'ليلى أحمد', branches[0] || 'الفرع الرئيسي', 8000],
     ])
   }
 
@@ -1295,7 +1289,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
       if (!name) return null
       const code = values[codeIndex]?.trim()
       const salary = Number(normalizeNumerals(String(values[salaryIndex] || '0')).replace(/[^\d.-]/g, ''))
-      const branch = values[branchIndex]?.trim() || branches[0] || 'الفرع الرئيسي'
+      const branch = values[branchIndex]?.trim() || branches[0] || ''
       const numericCode = Number(code.replace(/^EMP-/i, ''))
       return {
         id: Number.isFinite(numericCode) && numericCode > 0 ? numericCode : Date.now() + index,
@@ -2386,14 +2380,15 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
           <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-header"><div><h2>{editingEmployee ? 'تعديل بيانات الموظف' : 'إضافة موظف جديد'}</h2><p>{editingEmployee ? 'حدّث بيانات الموظف وربطه بالفرع' : 'أدخل بيانات الموظف الأساسية'}</p></div><button onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>×</button></div>
             <form onSubmit={addEmployee}>
-              <label>اسم الموظف<input name="name" required defaultValue={editingEmployee?.name || ''} placeholder="مثال: ليلى أحمد" /></label>
-              <label>القسم<select name="department" defaultValue={editingEmployee?.department || 'التكنولوجيا'}><option>التكنولوجيا</option><option>المالية</option><option>المبيعات</option><option>الموارد البشرية</option><option>عام</option></select></label>
+              <label>اسم الموظف<input name="name" required defaultValue={editingEmployee?.name || ''} placeholder="اكتب اسم الموظف" /></label>
+              <label>القسم<select name="department" defaultValue={editingEmployee?.department || 'عام'}><option>التكنولوجيا</option><option>المالية</option><option>المبيعات</option><option>الموارد البشرية</option><option>عام</option></select></label>
               <label>الفرع
-                <select name="branch" required defaultValue={editingEmployee?.branch || branches[0]}>
+                <select name="branch" required defaultValue={editingEmployee?.branch || branches[0] || ''}>
+                  {branches.length === 0 && <option value="" disabled>أضف فرعًا من الإعدادات أولًا</option>}
                   {branches.map((branch) => <option key={branch}>{branch}</option>)}
                 </select>
               </label>
-              <label>الراتب<input name="salary" required type="text" inputMode="numeric" pattern="[0-9٠-٩۰-۹]*" defaultValue={editingEmployee?.salary || ''} placeholder="8000" /></label>
+              <label>الراتب<input name="salary" required type="text" inputMode="numeric" pattern="[0-9٠-٩۰-۹]*" defaultValue={editingEmployee?.salary || ''} placeholder="اكتب الراتب الأساسي" /></label>
               <label>عدد أيام العمل<input name="workDays" required type="text" inputMode="numeric" pattern="[0-9٠-٩۰-۹]*" defaultValue={editingEmployee?.workDays ?? 26} /></label>
               <label>الملاحظات<textarea name="notes" rows={3} defaultValue={editingEmployee?.notes || ''} placeholder="ملاحظات إضافية للموظف" /></label>
               {employeeFormError && <div className="import-message">{employeeFormError}</div>}
