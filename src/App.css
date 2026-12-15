@@ -85,6 +85,17 @@
 .attendance-save-message { margin-bottom:12px; }
 .attendance-save-footer { display:flex; flex-direction:column; align-items:center; gap:10px; padding:18px 0 4px; }.attendance-save-button { min-width:170px; }.attendance-save-footer .attendance-save-message { width:min(520px,100%); text-align:center; margin:0; }
 .employee-search-filters { display:flex; align-items:flex-end; gap:10px; margin-bottom:14px; }.employee-search-filters label { display:grid; gap:6px; color:#73798a; font-size:11px; }.employee-search-filters input,.employee-search-filters select { height:40px; min-width:220px; border:1px solid #e4e6ed; border-radius:9px; background:#fff; padding:0 10px; outline:0; }.employee-search-filters input:focus,.employee-search-filters select:focus { border-color:#625be6; box-shadow:0 0 0 3px rgba(98,91,230,.08); }.employee-filter-reset { height:40px; }
+@media print {
+  @page { size:A4 landscape; margin:12mm; }
+  body * { visibility:hidden !important; }
+  .employee-table-card,.employee-table-card * { visibility:visible !important; }
+  .sidebar,.topbar,.page-actions,.employee-search-filters,.import-message,.more-button { display:none !important; }
+  .app-shell,.main,.content { display:block !important; width:100% !important; min-height:auto !important; background:#fff !important; border:0 !important; }
+  .employee-table-card { position:absolute; top:0; right:0; width:100%; border:1px solid #999; box-shadow:none; }
+  .employee-table-card .table-header,.employee-table-card .table-row.full { grid-template-columns:2fr 1fr 1fr 1fr 60px 34px; direction:rtl; }
+  .employee-table-card .table-row.full { break-inside:avoid; }
+  .employee-table-card::before { content:'بيان الموظفين'; display:block; padding:12px; text-align:center; font-size:18px; font-weight:700; border-bottom:1px solid #999; }
+}
 .adjustment-form-card { margin-bottom:16px; }.adjustment-form-grid { display:grid; grid-template-columns:1.6fr 1fr 1fr 1fr 1fr auto; align-items:end; gap:10px; padding:18px; }.adjustment-form-grid label { display:grid; gap:6px; color:#73798a; font-size:11px; }.adjustment-form-grid select,.adjustment-form-grid input { width:100%; height:40px; border:1px solid #e4e6ed; border-radius:8px; background:#fff; padding:0 10px; outline:0; }.adjustment-submit { height:40px; }.adjustment-table-card { overflow:hidden; }.adjustment-table-header { height:68px; display:flex; align-items:center; justify-content:space-between; padding:0 18px; border-bottom:1px solid #edf0f5; }.adjustment-table-header h2 { margin:0 0 4px; font-size:15px; }.adjustment-table-header p { margin:0; color:#9da2af; font-size:10px; }.adjustment-table-scroll { overflow:auto; }.adjustment-table { width:100%; border-collapse:collapse; }.adjustment-table th { height:48px; background:#fafbfc; color:#969baa; font-size:10px; }.adjustment-table td { height:62px; border-top:1px solid #f2f3f6; text-align:center; color:#666b7a; font-size:11px; }.remove-adjustment-button { width:28px; height:28px; border:0; border-radius:7px; background:#ffeaea; color:#d75f5f; }
 .work-time-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }.work-time-settings label { display:grid; gap:6px; color:#73798a; font-size:12px; }
 .advances-form-grid { grid-template-columns:1.4fr 1fr 1fr 1fr 1fr 1fr 1.2fr auto; }

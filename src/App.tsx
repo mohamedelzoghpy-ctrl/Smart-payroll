@@ -611,6 +611,7 @@ function App() {
                   <input type="file" accept=".csv,text/csv" onChange={importEmployees} />
                 </label>
                 <button className="secondary-button" onClick={exportEmployees}>↓ تصدير الموظفين</button>
+                <button type="button" className="secondary-button" onClick={() => window.print()}>▣ طباعة البيان</button>
               </div>
             </div>
             {importMessage && <div className="import-message">{importMessage}</div>}
