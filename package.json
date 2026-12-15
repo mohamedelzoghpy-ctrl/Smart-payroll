@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "main": "electron/main.mjs",
   "engines": {
     "node": ">=22.13.0"
   },
@@ -10,6 +11,8 @@
     "dev": "node scripts/dev.mjs",
     "start": "node server/index.mjs",
     "build": "tsc -b && vite build",
+    "desktop": "npm run build && electron .",
+    "desktop:win": "npm run build && electron-builder --win nsis --x64",
     "lint": "oxlint",
     "test": "node --test server/*.test.mjs",
     "preview": "vite preview"
@@ -24,8 +27,42 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.97.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.3"
+  },
+  "build": {
+    "appId": "com.smartpayroll.desktop",
+    "productName": "Smart Payroll",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server/index.mjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "Smart-Payroll-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Smart Payroll",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }
