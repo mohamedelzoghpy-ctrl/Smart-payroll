@@ -514,21 +514,6 @@ function App() {
                 />
               </div>
               <div className="attendance-actions">
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => {
-                    localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
-                    localStorage.setItem('smartPayrollAttendanceFilters', JSON.stringify({
-                      branch: attendanceBranch,
-                      startDate: attendanceStartDate,
-                      endDate: attendanceEndDate,
-                    }))
-                    setAttendanceSaveMessage(`تم حفظ بيانات الحضور بنجاح للمدة من ${attendanceStartDate} إلى ${attendanceEndDate}.`)
-                  }}
-                >
-                  حفظ البيانات
-                </button>
                 <button type="button" className="secondary-button" onClick={exportAttendance}>↓ تصدير بيان Excel</button>
                 <label className="secondary-button import-button">
                   ↑ إعادة رفع البيان
@@ -537,7 +522,6 @@ function App() {
               </div>
             </div>
             {attendanceImportMessage && <div className="import-message">{attendanceImportMessage}</div>}
-            {attendanceSaveMessage && <div className="settings-success attendance-save-message">{attendanceSaveMessage}</div>}
 
             <AttendanceTable
               employees={employees.filter((employee) => employee.branch === attendanceBranch)}
@@ -546,6 +530,24 @@ function App() {
               records={attendanceRecords}
               onToggle={(key) => setAttendanceRecords((current) => ({ ...current, [key]: !current[key] }))}
             />
+            <div className="attendance-save-footer">
+              {attendanceSaveMessage && <div className="settings-success attendance-save-message">{attendanceSaveMessage}</div>}
+              <button
+                type="button"
+                className="primary-button attendance-save-button"
+                onClick={() => {
+                  localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
+                  localStorage.setItem('smartPayrollAttendanceFilters', JSON.stringify({
+                    branch: attendanceBranch,
+                    startDate: attendanceStartDate,
+                    endDate: attendanceEndDate,
+                  }))
+                  setAttendanceSaveMessage(`تم حفظ بيانات الحضور بنجاح للمدة من ${attendanceStartDate} إلى ${attendanceEndDate}.`)
+                }}
+              >
+                حفظ البيانات
+              </button>
+            </div>
           </div>
         )}
 
