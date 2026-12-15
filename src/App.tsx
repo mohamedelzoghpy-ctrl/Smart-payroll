@@ -18,6 +18,16 @@ type Employee = {
   initials: string
 }
 
+type PayrollAdjustment = {
+  id: number
+  employeeId: number
+  type: 'إضافي' | 'خصم'
+  date: string
+  unit: 'يوم' | 'ساعة'
+  quantity: number
+  amount: number
+}
+
 const employeesSeed: Employee[] = [
   { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, extra: 400, advances: 500, deductions: 250, status: 'نشط', initials: 'أم' },
   { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, extra: 300, advances: 300, deductions: 150, status: 'نشط', initials: 'سع' },
@@ -30,7 +40,7 @@ const navItems: { id: Page; label: string; icon: string }[] = [
   { id: 'overview', label: 'نظرة عامة', icon: '▦' },
   { id: 'employees', label: 'الموظفون', icon: '♙' },
   { id: 'attendance', label: 'الحضور والانصراف', icon: '◷' },
-  { id: 'leaves', label: 'الإجازات والأذونات', icon: '☼' },
+  { id: 'leaves', label: 'الإضافي والخصومات', icon: '±' },
   { id: 'payroll', label: 'المرتبات', icon: '₪' },
   { id: 'settings', label: 'الإعدادات', icon: '⚙' },
 ]
@@ -70,13 +80,18 @@ function getEmployeeNet(employee: Employee, workDaysOverride?: number, periodDay
   return getEmployeeDue(employee, workDaysOverride, periodDays) - advances - deductions
 }
 
+function calculateAdjustmentAmount(employee: Employee, unit: 'يوم' | 'ساعة', quantity: number) {
+  const dailyRate = employee.salary / 26
+  const hourlyRate = dailyRate / 8
+  return Math.round((unit === 'يوم' ? dailyRate : hourlyRate) * quantity)
+}
+
 function App() {
   const [page, setPage] = useState<Page>('overview')
   const [employees, setEmployees] = useState<Employee[]>(employeesSeed)
   const [search, setSearch] = useState('')
   const [showEmployeeModal, setShowEmployeeModal] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
-  const [leaveStatus, setLeaveStatus] = useState<'all' | 'قيد الانتظار' | 'مقبولة' | 'مرفوضة'>('all')
   const [companyName, setCompanyName] = useState(() => localStorage.getItem('smartPayrollCompanyName') || 'Smart Payroll')
   const [branches, setBranches] = useState(() => {
     const savedBranches = localStorage.getItem('smartPayrollBranches')
@@ -105,6 +120,13 @@ function App() {
   })
   const [attendanceImportMessage, setAttendanceImportMessage] = useState('')
   const [attendanceSaveMessage, setAttendanceSaveMessage] = useState('')
+  const [adjustments, setAdjustments] = useState<PayrollAdjustment[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('smartPayrollAdjustments') || '[]') as PayrollAdjustment[]
+    } catch {
+      return []
+    }
+  })
 
   useEffect(() => {
     localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
@@ -117,6 +139,10 @@ function App() {
       endDate: attendanceEndDate,
     }))
   }, [attendanceBranch, attendanceStartDate, attendanceEndDate])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollAdjustments', JSON.stringify(adjustments))
+  }, [adjustments])
 
   useEffect(() => {
     localStorage.setItem('smartPayrollCompanyName', companyName)
@@ -141,10 +167,26 @@ function App() {
     )
     return hasAttendanceData ? recordedDays : (Number.isFinite(employee.workDays) ? employee.workDays : payrollPeriodDates.length)
   }
+  const getAdjustmentTotals = (employee: Employee) => adjustments
+    .filter((item) =>
+      item.employeeId === employee.id &&
+      item.date >= payrollStartDate &&
+      item.date <= payrollEndDate,
+    )
+    .reduce(
+      (total, item) => ({
+        extra: total.extra + (item.type === 'إضافي' ? item.amount : 0),
+        deduction: total.deduction + (item.type === 'خصم' ? item.amount : 0),
+      }),
+      { extra: 0, deduction: 0 },
+    )
   const getPayrollDue = (employee: Employee) =>
-    getEmployeeDue(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26)
+    getEmployeeDue(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) +
+    getAdjustmentTotals(employee).extra
   const getPayrollNet = (employee: Employee) =>
-    getEmployeeNet(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26)
+    getEmployeeNet(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) +
+    getAdjustmentTotals(employee).extra -
+    getAdjustmentTotals(employee).deduction
 
   const netPayroll = employees.reduce((total, employee) => total + getPayrollNet(employee), 0)
 
@@ -566,18 +608,91 @@ function App() {
 
         {page === 'leaves' && (
           <div className="content">
-            <div className="filter-row">
-              {(['all', 'قيد الانتظار', 'مقبولة', 'مرفوضة'] as const).map((status) => (
-                <button key={status} className={leaveStatus === status ? 'filter active' : 'filter'} onClick={() => setLeaveStatus(status)}>
-                  {status === 'all' ? 'الكل' : status}
-                </button>
-              ))}
-            </div>
-            <div className="card leaves-list">
-              <LeaveRequest name="سارة علي" type="إجازة سنوية" dates="16 - 18 ديسمبر" status="قيد الانتظار" full />
-              <LeaveRequest name="محمود حسن" type="إجازة مرضية" dates="12 - 13 ديسمبر" status="مقبولة" full />
-              <LeaveRequest name="أحمد محمد" type="إذن شخصي" dates="14 ديسمبر، ساعتان" status="مرفوضة" full />
-              <LeaveRequest name="نور خالد" type="إجازة سنوية" dates="20 - 22 ديسمبر" status="قيد الانتظار" full />
+            <form
+              className="card adjustment-form-card"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const form = new FormData(event.currentTarget)
+                const employeeId = Number(form.get('employeeId'))
+                const employee = employees.find((item) => item.id === employeeId)
+                if (!employee) return
+                const type = String(form.get('type')) as 'إضافي' | 'خصم'
+                const date = String(form.get('date'))
+                const unit = String(form.get('unit')) as 'يوم' | 'ساعة'
+                const quantity = Number(form.get('quantity'))
+                if (!date || !Number.isFinite(quantity) || quantity <= 0) return
+                setAdjustments((current) => [
+                  ...current,
+                  {
+                    id: Date.now(),
+                    employeeId,
+                    type,
+                    date,
+                    unit,
+                    quantity,
+                    amount: calculateAdjustmentAmount(employee, unit, quantity),
+                  },
+                ])
+                event.currentTarget.reset()
+              }}
+            >
+              <div className="card-header">
+                <div><h2>تسجيل إضافي أو خصم</h2><p>يتم احتساب القيمة آليًا حسب راتب الموظف</p></div>
+              </div>
+              <div className="adjustment-form-grid">
+                <label>الموظف
+                  <select name="employeeId" required>
+                    {employees.map((employee) => (
+                      <option key={employee.id} value={employee.id}>{employee.name} - {employee.branch}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>النوع
+                  <select name="type" required>
+                    <option>إضافي</option>
+                    <option>خصم</option>
+                  </select>
+                </label>
+                <label>التاريخ<input name="date" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
+                <label>الوحدة
+                  <select name="unit" required>
+                    <option>ساعة</option>
+                    <option>يوم</option>
+                  </select>
+                </label>
+                <label>العدد<input name="quantity" type="number" min="0.25" step="0.25" required placeholder="مثال: 2" /></label>
+                <button type="submit" className="primary-button adjustment-submit">حفظ السجل</button>
+              </div>
+            </form>
+
+            <div className="card adjustment-table-card">
+              <div className="adjustment-table-header">
+                <h2>سجل الإضافي والخصومات</h2>
+                <p>{adjustments.length} سجل</p>
+              </div>
+              <div className="adjustment-table-scroll">
+                <table className="adjustment-table">
+                  <thead>
+                    <tr><th>الموظف</th><th>النوع</th><th>التاريخ</th><th>العدد</th><th>القيمة</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {adjustments.map((item) => {
+                      const employee = employees.find((person) => person.id === item.employeeId)
+                      return (
+                        <tr key={item.id}>
+                          <td>{employee?.name || 'موظف محذوف'}</td>
+                          <td><span className={`status-badge ${item.type === 'إضافي' ? 'green' : 'red'}`}>{item.type}</span></td>
+                          <td>{item.date}</td>
+                          <td>{item.quantity} {item.unit}</td>
+                          <td><strong>{formatNumber(item.amount)} ج.م</strong></td>
+                          <td><button type="button" className="remove-adjustment-button" title="حذف السجل" onClick={() => setAdjustments((current) => current.filter((record) => record.id !== item.id))}>×</button></td>
+                        </tr>
+                      )
+                    })}
+                    {adjustments.length === 0 && <tr><td colSpan={6} className="empty-state">لا توجد سجلات إضافي أو خصومات</td></tr>}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
