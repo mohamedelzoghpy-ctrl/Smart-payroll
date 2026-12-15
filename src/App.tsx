@@ -814,7 +814,7 @@ function App() {
                     <option>يوم</option>
                   </select>
                 </label>
-                <label>العدد<input name="quantity" type="number" min="0.25" step="0.25" required placeholder="مثال: 2" value={adjustmentQuantity} onChange={(event) => setAdjustmentQuantity(event.target.value)} /></label>
+                <label>العدد<input name="quantity" type="text" inputMode="decimal" pattern="[0-9]*[.]?[0-9]*" required placeholder="اكتب العدد" value={adjustmentQuantity} onChange={(event) => setAdjustmentQuantity(event.target.value)} /></label>
                 <div className="adjustment-calculated-box">
                   <span>المبلغ المحسوب</span>
                   <strong>{formatNumber(previewAdjustmentAmount)} ج.م</strong>
