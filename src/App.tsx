@@ -8,17 +8,18 @@ type Employee = {
   name: string
   role: string
   department: string
+  branch: string
   salary: number
   status: 'نشط' | 'إجازة'
   initials: string
 }
 
 const employeesSeed: Employee[] = [
-  { id: 1, name: 'أحمد محمد', role: 'مصمم واجهات', department: 'التكنولوجيا', salary: 12500, status: 'نشط', initials: 'أم' },
-  { id: 2, name: 'سارة علي', role: 'محلل أعمال', department: 'المبيعات', salary: 9800, status: 'نشط', initials: 'سع' },
-  { id: 3, name: 'محمود حسن', role: 'مدير حسابات', department: 'المالية', salary: 14500, status: 'إجازة', initials: 'مح' },
-  { id: 4, name: 'نور خالد', role: 'مطور برمجيات', department: 'التكنولوجيا', salary: 13200, status: 'نشط', initials: 'نخ' },
-  { id: 5, name: 'يوسف إبراهيم', role: 'مسؤول موارد بشرية', department: 'الموارد البشرية', salary: 11000, status: 'نشط', initials: 'يإ' },
+  { id: 1, name: 'أحمد محمد', role: 'مصمم واجهات', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, status: 'نشط', initials: 'أم' },
+  { id: 2, name: 'سارة علي', role: 'محلل أعمال', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, status: 'نشط', initials: 'سع' },
+  { id: 3, name: 'محمود حسن', role: 'مدير حسابات', department: 'المالية', branch: 'فرع الجيزة', salary: 14500, status: 'إجازة', initials: 'مح' },
+  { id: 4, name: 'نور خالد', role: 'مطور برمجيات', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 13200, status: 'نشط', initials: 'نخ' },
+  { id: 5, name: 'يوسف إبراهيم', role: 'مسؤول موارد بشرية', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, status: 'نشط', initials: 'يإ' },
 ]
 
 const navItems: { id: Page; label: string; icon: string }[] = [
@@ -38,10 +39,11 @@ function App() {
   const [employees, setEmployees] = useState<Employee[]>(employeesSeed)
   const [search, setSearch] = useState('')
   const [showEmployeeModal, setShowEmployeeModal] = useState(false)
+  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
   const [leaveStatus, setLeaveStatus] = useState<'all' | 'قيد الانتظار' | 'مقبولة' | 'مرفوضة'>('all')
 
   const filteredEmployees = useMemo(
-    () => employees.filter((employee) => `${employee.name} ${employee.role} ${employee.department}`.includes(search)),
+    () => employees.filter((employee) => `${employee.name} ${employee.role} ${employee.department} ${employee.branch}`.includes(search)),
     [employees, search],
   )
 
@@ -57,13 +59,31 @@ function App() {
     if (!name) return
     const role = String(form.get('role') || 'موظف')
     const department = String(form.get('department') || 'عام')
+    const branch = String(form.get('branch') || 'الفرع الرئيسي')
     const salary = Number(form.get('salary') || 0)
-    setEmployees((current) => [
-      ...current,
-      { id: Date.now(), name, role, department, salary, status: 'نشط', initials: name.slice(0, 2) },
-    ])
+    if (editingEmployee) {
+      setEmployees((current) => current.map((employee) => employee.id === editingEmployee.id
+        ? { ...employee, name, role, department, branch, salary, initials: name.slice(0, 2) }
+        : employee))
+    } else {
+      setEmployees((current) => [
+        ...current,
+        { id: Date.now(), name, role, department, branch, salary, status: 'نشط', initials: name.slice(0, 2) },
+      ])
+    }
     event.currentTarget.reset()
     setShowEmployeeModal(false)
+    setEditingEmployee(null)
+  }
+
+  const openAddModal = () => {
+    setEditingEmployee(null)
+    setShowEmployeeModal(true)
+  }
+
+  const openEditModal = (employee: Employee) => {
+    setEditingEmployee(employee)
+    setShowEmployeeModal(true)
   }
 
   return (
@@ -175,13 +195,13 @@ function App() {
         {page === 'employees' && (
           <div className="content">
             <div className="page-actions">
-              <button className="primary-button" onClick={() => setShowEmployeeModal(true)}>+ إضافة موظف</button>
+              <button className="primary-button" onClick={openAddModal}>+ إضافة موظف</button>
             </div>
             <div className="card employee-table-card">
               <div className="table-header">
-                <span>الموظف</span><span>القسم</span><span>الراتب الأساسي</span><span>الحالة</span><span />
+                <span>الموظف</span><span>القسم</span><span>الفرع</span><span>الراتب الأساسي</span><span>الحالة</span><span />
               </div>
-              {filteredEmployees.map((employee) => <EmployeeRow employee={employee} key={employee.id} full />)}
+              {filteredEmployees.map((employee) => <EmployeeRow employee={employee} key={employee.id} full onEdit={openEditModal} />)}
               {filteredEmployees.length === 0 && <div className="empty-state">لا توجد نتائج مطابقة للبحث</div>}
             </div>
           </div>
@@ -252,15 +272,16 @@ function App() {
       </main>
 
       {showEmployeeModal && (
-        <div className="modal-backdrop" onMouseDown={() => setShowEmployeeModal(false)}>
+        <div className="modal-backdrop" onMouseDown={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>
           <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><h2>إضافة موظف جديد</h2><p>أدخل بيانات الموظف الأساسية</p></div><button onClick={() => setShowEmployeeModal(false)}>×</button></div>
+            <div className="modal-header"><div><h2>{editingEmployee ? 'تعديل بيانات الموظف' : 'إضافة موظف جديد'}</h2><p>{editingEmployee ? 'حدّث بيانات الموظف وربطه بالفرع' : 'أدخل بيانات الموظف الأساسية'}</p></div><button onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>×</button></div>
             <form onSubmit={addEmployee}>
-              <label>اسم الموظف<input name="name" required placeholder="مثال: ليلى أحمد" /></label>
-              <label>المسمى الوظيفي<input name="role" required placeholder="مثال: محاسب" /></label>
-              <label>القسم<select name="department"><option>التكنولوجيا</option><option>المالية</option><option>المبيعات</option><option>الموارد البشرية</option><option>عام</option></select></label>
-              <label>الراتب الأساسي<input name="salary" required type="number" min="0" placeholder="8000" /></label>
-              <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowEmployeeModal(false)}>إلغاء</button><button className="primary-button" type="submit">إضافة الموظف</button></div>
+              <label>اسم الموظف<input name="name" required defaultValue={editingEmployee?.name || ''} placeholder="مثال: ليلى أحمد" /></label>
+              <label>المسمى الوظيفي<input name="role" required defaultValue={editingEmployee?.role || ''} placeholder="مثال: محاسب" /></label>
+              <label>القسم<select name="department" defaultValue={editingEmployee?.department || 'التكنولوجيا'}><option>التكنولوجيا</option><option>المالية</option><option>المبيعات</option><option>الموارد البشرية</option><option>عام</option></select></label>
+              <label>الفرع<select name="branch" required defaultValue={editingEmployee?.branch || 'الفرع الرئيسي'}><option>الفرع الرئيسي</option><option>فرع القاهرة</option><option>فرع الجيزة</option><option>فرع الإسكندرية</option></select></label>
+              <label>الراتب الأساسي<input name="salary" required type="number" min="0" defaultValue={editingEmployee?.salary || ''} placeholder="8000" /></label>
+              <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>إلغاء</button><button className="primary-button" type="submit">{editingEmployee ? 'حفظ التعديلات' : 'إضافة الموظف'}</button></div>
             </form>
           </div>
         </div>
@@ -287,15 +308,16 @@ function EmployeeIdentity({ employee }: { employee: Employee }) {
   )
 }
 
-function EmployeeRow({ employee, full = false }: { employee: Employee; full?: boolean }) {
+function EmployeeRow({ employee, full = false, onEdit }: { employee: Employee; full?: boolean; onEdit?: (employee: Employee) => void }) {
   return (
-    <div className={full ? 'table-row full' : 'table-row compact'}>
+    <div className={full ? `table-row full ${onEdit ? 'employee-row' : ''}` : 'table-row compact'}>
       <EmployeeIdentity employee={employee} />
       {full && <>
         <span>{employee.department}</span>
+        <span>{employee.branch}</span>
         <span>{formatNumber(employee.salary)} ج.م</span>
         <StatusBadge status={employee.status} />
-        <button className="more-button">•••</button>
+        <button className="more-button" title="تعديل بيانات الموظف" onClick={() => onEdit?.(employee)}>✎</button>
       </>}
     </div>
   )
