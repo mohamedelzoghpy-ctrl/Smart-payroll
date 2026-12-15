@@ -71,6 +71,8 @@ function App() {
   const [settingsSaved, setSettingsSaved] = useState(false)
   const [importMessage, setImportMessage] = useState('')
   const [selectedPayrollBranch, setSelectedPayrollBranch] = useState('الكل')
+  const [payrollStartDate, setPayrollStartDate] = useState('2026-12-01')
+  const [payrollEndDate, setPayrollEndDate] = useState('2026-12-31')
 
   useEffect(() => {
     localStorage.setItem('smartPayrollCompanyName', companyName)
@@ -408,15 +410,36 @@ function App() {
               <StatCard label="الصافي للدفع" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="جاهز للمراجعة" icon="✓" tone="violet" />
             </section>
             <div className="payroll-filter">
-              <label htmlFor="payrollBranch">الفرع</label>
-              <select
-                id="payrollBranch"
-                value={selectedPayrollBranch}
-                onChange={(event) => setSelectedPayrollBranch(event.target.value)}
-              >
-                <option>الكل</option>
-                {branches.map((branch) => <option key={branch}>{branch}</option>)}
-              </select>
+              <div className="payroll-filter-item">
+                <label htmlFor="payrollBranch">الفرع</label>
+                <select
+                  id="payrollBranch"
+                  value={selectedPayrollBranch}
+                  onChange={(event) => setSelectedPayrollBranch(event.target.value)}
+                >
+                  <option>الكل</option>
+                  {branches.map((branch) => <option key={branch}>{branch}</option>)}
+                </select>
+              </div>
+              <div className="payroll-date-range">
+                <label htmlFor="payrollStartDate">من تاريخ</label>
+                <input
+                  id="payrollStartDate"
+                  type="date"
+                  value={payrollStartDate}
+                  max={payrollEndDate}
+                  onChange={(event) => setPayrollStartDate(event.target.value)}
+                />
+                <span>إلى</span>
+                <label className="visually-hidden" htmlFor="payrollEndDate">إلى تاريخ</label>
+                <input
+                  id="payrollEndDate"
+                  type="date"
+                  value={payrollEndDate}
+                  min={payrollStartDate}
+                  onChange={(event) => setPayrollEndDate(event.target.value)}
+                />
+              </div>
             </div>
             <div className="payroll-by-branch">
               {(selectedPayrollBranch === 'الكل' ? branches : branches.filter((branch) => branch === selectedPayrollBranch)).map((branch) => {
