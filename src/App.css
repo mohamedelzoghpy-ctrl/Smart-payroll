@@ -1,13 +1,26 @@
-.app-shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; direction: rtl; background: #f6f7fb; }
-.app-shell.sidebar-collapsed { grid-template-columns:72px minmax(0,1fr); }.app-shell.sidebar-collapsed .sidebar { padding-inline:9px; }.app-shell.sidebar-collapsed .brand { justify-content:center; padding-inline:0; }.app-shell.sidebar-collapsed .brand>div:nth-child(2),.app-shell.sidebar-collapsed .nav-item:not(.active) { font-size:0; }.app-shell.sidebar-collapsed .brand-mark { width:40px; }.app-shell.sidebar-collapsed .nav-item { justify-content:center; padding:0; }.app-shell.sidebar-collapsed .nav-icon { font-size:20px; }.app-shell.sidebar-collapsed .sidebar-footer { display:flex; justify-content:center; }.app-shell.sidebar-collapsed .sidebar-footer>div:not(.avatar),.app-shell.sidebar-collapsed .sidebar-footer .icon-button { display:none; }.sidebar-toggle { width:28px; height:28px; margin-right:auto; border:1px solid #e4e6ed; border-radius:7px; background:#fff; color:#777d8d; }.app-shell.sidebar-collapsed .sidebar-toggle { position:absolute; top:70px; right:21px; }.app-shell.sidebar-collapsed .brand { position:relative; }
-.sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 24px 18px 16px; background: #fff; border-left: 1px solid #edf0f5; }
+.app-shell { display: grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh; direction:rtl; background:#f6f7fb; transition:grid-template-columns .28s ease; }
+.app-shell.sidebar-collapsed { grid-template-columns:72px minmax(0,1fr); }
+.app-shell.sidebar-collapsed .sidebar { padding-inline:9px; }
+.app-shell.sidebar-collapsed .brand { justify-content:center; padding-inline:0; }
+.app-shell.sidebar-collapsed .brand>div:nth-child(2) { width:0; overflow:hidden; opacity:0; }
+.app-shell.sidebar-collapsed .nav-item { justify-content:center; padding:0; font-size:0; }
+.app-shell.sidebar-collapsed .brand-mark { width:40px; }
+.app-shell.sidebar-collapsed .nav-icon { width:24px; font-size:20px; }
+.app-shell.sidebar-collapsed .sidebar-footer { display:flex; justify-content:center; }
+.app-shell.sidebar-collapsed .sidebar-footer>div:not(.avatar),.app-shell.sidebar-collapsed .sidebar-footer .icon-button { width:0; overflow:hidden; opacity:0; display:none; }
+.sidebar-toggle { width:28px; height:28px; margin-right:auto; border:1px solid #e4e6ed; border-radius:7px; background:#fff; color:#777d8d; transition:transform .28s ease,background .2s ease; }
+.sidebar-toggle:hover { background:#f3f2ff; color:#625be6; }
+.app-shell.sidebar-collapsed .sidebar-toggle { position:absolute; top:78px; right:22px; transform:rotate(180deg); }
+.app-shell.sidebar-collapsed .brand { position:relative; }
+.sidebar { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; padding:24px 18px 16px; background:#fff; border-left:1px solid #edf0f5; overflow:hidden; transition:padding .28s ease; }
 .brand { display:flex; align-items:center; gap:11px; padding:0 8px 28px; }
-.brand-mark { width:42px; height:42px; border-radius:12px; display:grid; place-items:center; color:#fff; font-weight:800; background:linear-gradient(135deg,#635bff,#8b63f4); }
+.brand>div:nth-child(2) { transition:width .28s ease,opacity .2s ease; }
+.brand-mark { width:42px; height:42px; border-radius:12px; display:grid; place-items:center; color:#fff; font-weight:800; background:linear-gradient(135deg,#635bff,#8b63f4); transition:width .28s ease,height .28s ease; }
 .brand strong,.brand span { display:block; }
 .brand strong { font-size:15px; color:#17172b; }
 .brand span { margin-top:3px; font-size:11px; color:#969bab; }
 .sidebar nav { display:flex; flex-direction:column; gap:5px; }
-.nav-item { width:100%; height:48px; border:0; border-radius:10px; background:transparent; color:#71778a; display:flex; align-items:center; gap:12px; padding:0 13px; text-align:right; font-size:14px; }
+.nav-item { width:100%; height:48px; border:0; border-radius:10px; background:transparent; color:#71778a; display:flex; align-items:center; gap:12px; padding:0 13px; text-align:right; font-size:14px; white-space:nowrap; transition:padding .28s ease,font-size .28s ease,gap .28s ease,background .2s ease,color .2s ease; }
 .nav-item:hover { background:#f7f7fb; }
 .nav-item.active { background:#f0efff; color:#5e57d9; font-weight:700; }
 .nav-icon { width:24px; text-align:center; font-size:18px; }
