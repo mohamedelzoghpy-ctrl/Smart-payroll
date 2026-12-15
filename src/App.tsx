@@ -184,15 +184,6 @@ function App() {
   }, [attendanceBranch, attendanceStartDate, attendanceEndDate])
 
   useEffect(() => {
-    setAttendanceStartDate(payrollStartDate)
-    setAttendanceEndDate(payrollEndDate)
-  }, [payrollStartDate, payrollEndDate])
-
-  useEffect(() => {
-    if (selectedPayrollBranch !== 'الكل') setAttendanceBranch(selectedPayrollBranch)
-  }, [selectedPayrollBranch])
-
-  useEffect(() => {
     localStorage.setItem('smartPayrollAdjustments', JSON.stringify(adjustments))
   }, [adjustments])
 
