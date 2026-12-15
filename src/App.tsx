@@ -10,6 +10,7 @@ type Employee = {
   branch: string
   salary: number
   workDays: number
+  extra: number
   advances: number
   deductions: number
   status: 'نشط' | 'إجازة'
@@ -17,11 +18,11 @@ type Employee = {
 }
 
 const employeesSeed: Employee[] = [
-  { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, advances: 500, deductions: 250, status: 'نشط', initials: 'أم' },
-  { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, advances: 300, deductions: 150, status: 'نشط', initials: 'سع' },
-  { id: 3, name: 'محمود حسن', department: 'المالية', branch: 'فرع الجيزة', salary: 14500, workDays: 26, advances: 0, deductions: 300, status: 'إجازة', initials: 'مح' },
-  { id: 4, name: 'نور خالد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 13200, workDays: 25, advances: 400, deductions: 200, status: 'نشط', initials: 'نخ' },
-  { id: 5, name: 'يوسف إبراهيم', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, workDays: 26, advances: 250, deductions: 180, status: 'نشط', initials: 'يإ' },
+  { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, extra: 400, advances: 500, deductions: 250, status: 'نشط', initials: 'أم' },
+  { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, extra: 300, advances: 300, deductions: 150, status: 'نشط', initials: 'سع' },
+  { id: 3, name: 'محمود حسن', department: 'المالية', branch: 'فرع الجيزة', salary: 14500, workDays: 26, extra: 600, advances: 0, deductions: 300, status: 'إجازة', initials: 'مح' },
+  { id: 4, name: 'نور خالد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 13200, workDays: 25, extra: 350, advances: 400, deductions: 200, status: 'نشط', initials: 'نخ' },
+  { id: 5, name: 'يوسف إبراهيم', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, workDays: 26, extra: 250, advances: 250, deductions: 180, status: 'نشط', initials: 'يإ' },
 ]
 
 const navItems: { id: Page; label: string; icon: string }[] = [
@@ -39,7 +40,8 @@ function formatNumber(value: number) {
 
 function getEmployeeDue(employee: Employee) {
   const workDays = Number.isFinite(employee.workDays) ? employee.workDays : 26
-  return Math.round(employee.salary * Math.min(Math.max(workDays, 0), 26) / 26)
+  const extra = Number.isFinite(employee.extra) ? employee.extra : 0
+  return Math.round(employee.salary * Math.min(Math.max(workDays, 0), 26) / 26) + extra
 }
 
 function getEmployeeNet(employee: Employee) {
@@ -97,16 +99,17 @@ function App() {
     const branch = String(form.get('branch') || branches[0] || 'الفرع الرئيسي')
     const salary = Number(form.get('salary') || 0)
     const workDays = Number(form.get('workDays') || 26)
+    const extra = Number(form.get('extra') || 0)
     const advances = Number(form.get('advances') || 0)
     const deductions = Number(form.get('deductions') || 0)
     if (editingEmployee) {
       setEmployees((current) => current.map((employee) => employee.id === editingEmployee.id
-        ? { ...employee, name, department, branch, salary, workDays, advances, deductions, initials: name.slice(0, 2) }
+        ? { ...employee, name, department, branch, salary, workDays, extra, advances, deductions, initials: name.slice(0, 2) }
         : employee))
     } else {
       setEmployees((current) => [
         ...current,
-        { id: Date.now(), name, department, branch, salary, workDays, advances, deductions, status: 'نشط', initials: name.slice(0, 2) },
+        { id: Date.now(), name, department, branch, salary, workDays, extra, advances, deductions, status: 'نشط', initials: name.slice(0, 2) },
       ])
     }
     event.currentTarget.reset()
@@ -142,15 +145,15 @@ function App() {
 
   const exportEmployees = () => {
     downloadExcelFile('employees.csv', [
-      ['الاسم', 'القسم', 'الفرع', 'الراتب', 'عدد أيام العمل', 'السلف', 'الخصومات'],
-      ...employees.map((employee) => [employee.name, employee.department, employee.branch, employee.salary, Number.isFinite(employee.workDays) ? employee.workDays : 26, Number.isFinite(employee.advances) ? employee.advances : 0, Number.isFinite(employee.deductions) ? employee.deductions : 0]),
+      ['الاسم', 'القسم', 'الفرع', 'الراتب', 'عدد أيام العمل', 'الإضافي', 'السلف', 'الخصومات'],
+      ...employees.map((employee) => [employee.name, employee.department, employee.branch, employee.salary, Number.isFinite(employee.workDays) ? employee.workDays : 26, Number.isFinite(employee.extra) ? employee.extra : 0, Number.isFinite(employee.advances) ? employee.advances : 0, Number.isFinite(employee.deductions) ? employee.deductions : 0]),
     ])
   }
 
   const downloadTemplate = () => {
     downloadExcelFile('employees-template.csv', [
-      ['الاسم', 'القسم', 'الفرع', 'الراتب', 'عدد أيام العمل', 'السلف', 'الخصومات'],
-      ['مثال: ليلى أحمد', 'المالية', branches[0] || 'الفرع الرئيسي', 8000, 26, 0, 0],
+      ['الاسم', 'القسم', 'الفرع', 'الراتب', 'عدد أيام العمل', 'الإضافي', 'السلف', 'الخصومات'],
+      ['مثال: ليلى أحمد', 'المالية', branches[0] || 'الفرع الرئيسي', 8000, 26, 0, 0, 0],
     ])
   }
 
@@ -189,6 +192,7 @@ function App() {
     const branchIndex = header.findIndex((value) => value.includes('الفرع'))
     const salaryIndex = header.findIndex((value) => value.includes('الراتب'))
     const workDaysIndex = header.findIndex((value) => value.includes('أيام العمل'))
+    const extraIndex = header.findIndex((value) => value.includes('الإضافي'))
     const advancesIndex = header.findIndex((value) => value.includes('السلف'))
     const deductionsIndex = header.findIndex((value) => value.includes('الخصومات'))
     if ([nameIndex, departmentIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
@@ -202,6 +206,7 @@ function App() {
       if (!name) return null
       const salary = Number(String(values[salaryIndex] || '0').replace(/[^\d.-]/g, ''))
       const workDays = Number(String(workDaysIndex >= 0 ? values[workDaysIndex] : '26').replace(/[^\d.-]/g, ''))
+      const extra = Number(String(extraIndex >= 0 ? values[extraIndex] : '0').replace(/[^\d.-]/g, ''))
       const advances = Number(String(advancesIndex >= 0 ? values[advancesIndex] : '0').replace(/[^\d.-]/g, ''))
       const deductions = Number(String(deductionsIndex >= 0 ? values[deductionsIndex] : '0').replace(/[^\d.-]/g, ''))
       return {
@@ -211,6 +216,7 @@ function App() {
         branch: values[branchIndex]?.trim() || branches[0] || 'الفرع الرئيسي',
         salary: Number.isFinite(salary) ? salary : 0,
         workDays: Number.isFinite(workDays) ? Math.min(Math.max(workDays, 0), 31) : 26,
+        extra: Number.isFinite(extra) ? extra : 0,
         advances: Number.isFinite(advances) ? advances : 0,
         deductions: Number.isFinite(deductions) ? deductions : 0,
         status: 'نشط',
@@ -435,13 +441,14 @@ function App() {
                       </div>
                     </div>
                     <div className="employee-table-card payroll-table">
-                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>عدد أيام العمل</span><span>المستحق</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span></div>
+                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>عدد أيام العمل</span><span>المستحق</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span></div>
                       {branchEmployees.map((employee) => (
                         <div className="table-row full" key={employee.id}>
                           <EmployeeIdentity employee={employee} />
                           <span>{formatNumber(employee.salary)} ج.م</span>
                           <span>{Number.isFinite(employee.workDays) ? employee.workDays : 26} يومًا</span>
                           <span>{formatNumber(getEmployeeDue(employee))} ج.م</span>
+                          <span>{formatNumber(Number.isFinite(employee.extra) ? employee.extra : 0)} ج.م</span>
                           <span>{formatNumber(Number.isFinite(employee.advances) ? employee.advances : 0)} ج.م</span>
                           <span>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</span>
                           <strong>{formatNumber(getEmployeeNet(employee))} ج.م</strong>
@@ -540,6 +547,7 @@ function App() {
               </label>
               <label>الراتب<input name="salary" required type="number" min="0" defaultValue={editingEmployee?.salary || ''} placeholder="8000" /></label>
               <label>عدد أيام العمل<input name="workDays" required type="number" min="0" max="31" defaultValue={editingEmployee?.workDays ?? 26} /></label>
+              <label>الإضافي<input name="extra" required type="number" min="0" defaultValue={editingEmployee?.extra ?? 0} /></label>
               <label>السلف<input name="advances" required type="number" min="0" defaultValue={editingEmployee?.advances ?? 0} /></label>
               <label>الخصومات<input name="deductions" required type="number" min="0" defaultValue={editingEmployee?.deductions ?? 0} /></label>
               <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>إلغاء</button><button className="primary-button" type="submit">{editingEmployee ? 'حفظ التعديلات' : 'إضافة الموظف'}</button></div>
