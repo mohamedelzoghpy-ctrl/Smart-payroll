@@ -191,6 +191,44 @@ function normalizeNumerals(value: string) {
     .replace(/٬/g, '')
 }
 
+function parseImportDate(value: string) {
+  const normalized = normalizeNumerals(value).trim()
+  const isoDate = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(normalized)
+  const localDate = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(normalized)
+  if (!isoDate && !localDate) return null
+
+  let year: number
+  let month: number
+  let day: number
+  if (isoDate) {
+    year = Number(isoDate[1])
+    month = Number(isoDate[2])
+    day = Number(isoDate[3])
+  } else {
+    const first = Number(localDate?.[1])
+    const second = Number(localDate?.[2])
+    year = Number(localDate?.[3])
+    if (first > 12 && second <= 12) {
+      day = first
+      month = second
+    } else if (second > 12 && first <= 12) {
+      month = first
+      day = second
+    } else {
+      day = first
+      month = second
+    }
+  }
+
+  const date = new Date(year, month - 1, day)
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) return null
+  return toLocalDateKey(date)
+}
+
 function getDateRange(startDate: string, endDate: string) {
   const start = new Date(`${startDate}T00:00:00`)
   const end = new Date(`${endDate}T00:00:00`)
@@ -1018,12 +1056,13 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
   }
 
   const downloadAdvancesTemplate = () => {
+    const today = toLocalDateKey(new Date())
     const rows: (string | number)[][] = [
-      ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'مبلغ السلفة'],
-      ...employees.map((employee) => [employee.id, employee.name, employee.branch, '']),
+      ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'مبلغ السلفة', 'تاريخ السلفة'],
+      ...employees.map((employee) => [employee.id, employee.name, employee.branch, '', today]),
     ]
     const worksheet = XLSX.utils.aoa_to_sheet(rows)
-    worksheet['!cols'] = [{ wch: 16 }, { wch: 26 }, { wch: 22 }, { wch: 18 }]
+    worksheet['!cols'] = [{ wch: 16 }, { wch: 26 }, { wch: 22 }, { wch: 18 }, { wch: 18 }]
     const workbook = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(workbook, worksheet, 'السلف')
     XLSX.writeFile(workbook, 'advances-template.xlsx')
@@ -1061,6 +1100,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
       const nameIndex = header.findIndex((value) => value.includes('اسم الموظف'))
       const branchIndex = header.findIndex((value) => value.includes('اسم الفرع'))
       const amountIndex = header.findIndex((value) => value.includes('مبلغ السلفة'))
+      const dateIndex = header.findIndex((value) => value.includes('تاريخ السلفة'))
       if ([codeIndex, nameIndex, branchIndex, amountIndex].some((index) => index < 0)) {
         setAdvanceImportMessage('تأكد من وجود الأعمدة: كود الموظف، اسم الموظف، اسم الفرع، ومبلغ السلفة.')
         setAdvanceImportError(true)
@@ -1097,7 +1137,13 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
           return
         }
 
-        const date = toLocalDateKey(new Date())
+        const date = dateIndex < 0
+          ? toLocalDateKey(new Date())
+          : parseImportDate(values[dateIndex])
+        if (!date) {
+          errors.push(`الصف ${rowNumber}: تاريخ السلفة غير صالح. استخدم الصيغة YYYY-MM-DD.`)
+          return
+        }
         importedRows.push({
           employeeId: employee.id,
           amount,
@@ -1128,7 +1174,11 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
         ...current,
         ...importedRows.map((item, index) => ({ ...item, id: firstId + index })),
       ])
-      setAdvanceImportMessage(`تم استيراد ${importedRows.length} سلفة. تاريخها اليوم وطريقة خصمها فوري.`)
+      setAdvanceImportMessage(
+        dateIndex < 0
+          ? `تم استيراد ${importedRows.length} سلفة بتاريخ اليوم وبطريقة خصم فوري.`
+          : `تم استيراد ${importedRows.length} سلفة بالتواريخ المحددة في الملف وبطريقة خصم فوري.`,
+      )
     } catch {
       setAdvanceImportMessage('تعذر قراءة الملف. تأكد أنه ملف Excel صالح وغير تالف.')
       setAdvanceImportError(true)
@@ -1937,7 +1987,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
               <div>
                 <h2>استيراد السلف من ملف Excel</h2>
                 <p>يتطلب الملف كود الموظف واسمه وفرعه ومبلغ السلفة. كل صف يضيف سلفة جديدة.</p>
-                <p>تُسجّل السلف المستوردة بتاريخ اليوم وبطريقة خصم فوري.</p>
+                <p>أدخل تاريخ السلفة بصيغة YYYY-MM-DD. تُخصم السلف المستوردة فورًا.</p>
               </div>
               <div className="advances-import-actions">
                 <button type="button" className="secondary-button" onClick={downloadAdvancesTemplate}>↓ تحميل قالب السلف</button>
