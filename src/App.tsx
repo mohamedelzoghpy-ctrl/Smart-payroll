@@ -103,6 +103,7 @@ function App() {
   const [employeeNameSearch, setEmployeeNameSearch] = useState('')
   const [employeeBranchFilter, setEmployeeBranchFilter] = useState('الكل')
   const [showEmployeeModal, setShowEmployeeModal] = useState(false)
+  const [showPrintPreview, setShowPrintPreview] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
   const [companyName, setCompanyName] = useState(() => localStorage.getItem('smartPayrollCompanyName') || 'Smart Payroll')
   const [branches, setBranches] = useState(() => {
@@ -611,7 +612,7 @@ function App() {
                   <input type="file" accept=".csv,text/csv" onChange={importEmployees} />
                 </label>
                 <button className="secondary-button" onClick={exportEmployees}>↓ تصدير الموظفين</button>
-                <button type="button" className="secondary-button" onClick={() => window.print()}>▣ طباعة البيان</button>
+                <button type="button" className="secondary-button" onClick={() => setShowPrintPreview(true)}>▣ طباعة البيان</button>
               </div>
             </div>
             {importMessage && <div className="import-message">{importMessage}</div>}
@@ -1107,6 +1108,43 @@ function App() {
               <label>الخصومات<input name="deductions" required type="number" min="0" defaultValue={editingEmployee?.deductions ?? 0} /></label>
               <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>إلغاء</button><button className="primary-button" type="submit">{editingEmployee ? 'حفظ التعديلات' : 'إضافة الموظف'}</button></div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {showPrintPreview && (
+        <div className="print-preview-backdrop">
+          <div className="print-preview">
+            <div className="print-preview-toolbar">
+              <h2>معاينة بيان الموظفين</h2>
+              <div>
+                <button type="button" className="secondary-button" onClick={() => setShowPrintPreview(false)}>إغلاق</button>
+                <button type="button" className="primary-button" onClick={() => window.print()}>طباعة</button>
+              </div>
+            </div>
+            <div className="print-preview-report">
+              <h1>{companyName}</h1>
+              <h2>بيان الموظفين</h2>
+              {employeeBranchFilter !== 'الكل' && <p>الفرع: {employeeBranchFilter}</p>}
+              {employeeNameSearch && <p>البحث: {employeeNameSearch}</p>}
+              <table>
+                <thead>
+                  <tr><th>الموظف</th><th>القسم</th><th>الفرع</th><th>الراتب الأساسي</th><th>الحالة</th></tr>
+                </thead>
+                <tbody>
+                  {filteredEmployees.map((employee) => (
+                    <tr key={employee.id}>
+                      <td>{employee.name}</td>
+                      <td>{employee.department}</td>
+                      <td>{employee.branch}</td>
+                      <td>{formatNumber(employee.salary)} ج.م</td>
+                      <td>{employee.status}</td>
+                    </tr>
+                  ))}
+                  {filteredEmployees.length === 0 && <tr><td colSpan={5}>لا توجد نتائج مطابقة</td></tr>}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
