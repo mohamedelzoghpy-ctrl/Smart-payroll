@@ -40,6 +40,7 @@ type BackupPreview = BackupFile & {
 type Employee = {
   id: number
   code: string
+  archivedAt?: string
   name: string
   department: string
   branch: string
@@ -367,14 +368,18 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     const today = new Date()
     return { key: toLocalDateKey(today), label: today.toLocaleDateString('ar-EG') }
   })
-  const [employees, setEmployees] = useState<Employee[]>(() =>
+  const [allEmployees, setEmployees] = useState<Employee[]>(() =>
     assignMissingEmployeeCodes(
       getStoredState(initialState, 'smartPayrollEmployees', [], (value): value is Employee[] => Array.isArray(value)),
     ),
   )
+  const employees = useMemo(() => allEmployees.filter((employee) => !employee.archivedAt), [allEmployees])
+  const archivedEmployees = useMemo(() => allEmployees.filter((employee) => Boolean(employee.archivedAt)), [allEmployees])
   const [search, setSearch] = useState('')
   const [employeeNameSearch, setEmployeeNameSearch] = useState('')
   const [employeeBranchFilter, setEmployeeBranchFilter] = useState('الكل')
+  const [showArchivedEmployees, setShowArchivedEmployees] = useState(false)
+  const [employeePendingArchive, setEmployeePendingArchive] = useState<Employee | null>(null)
   const [showEmployeeModal, setShowEmployeeModal] = useState(false)
   const [showPrintPreview, setShowPrintPreview] = useState(false)
   const [showPayrollPrintPreview, setShowPayrollPrintPreview] = useState(false)
@@ -437,7 +442,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
   const [advanceImportError, setAdvanceImportError] = useState(false)
 
   const persistedAppState = useMemo(() => ({
-    smartPayrollEmployees: employees,
+    smartPayrollEmployees: allEmployees,
     smartPayrollBranches: branches,
     smartPayrollCompanyName: companyName,
     smartPayrollWorkHoursPerDay: workHoursPerDay,
@@ -449,7 +454,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     smartPayrollEmployeeStatuses: payrollEmployeeStatuses,
     smartPayrollCarriedBalances: carriedBalances,
   }), [
-    employees,
+    allEmployees,
     branches,
     companyName,
     workHoursPerDay,
@@ -1081,6 +1086,20 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     setShowEmployeeModal(true)
   }
 
+  const confirmArchiveEmployee = () => {
+    if (!employeePendingArchive) return
+    setEmployees((current) => current.map((employee) => employee.id === employeePendingArchive.id
+      ? { ...employee, archivedAt: new Date().toISOString() }
+      : employee))
+    setEmployeePendingArchive(null)
+  }
+
+  const restoreArchivedEmployee = (employeeId: number) => {
+    setEmployees((current) => current.map((employee) => employee.id === employeeId
+      ? { ...employee, archivedAt: undefined }
+      : employee))
+  }
+
   const downloadExcelFile = (filename: string, rows: (string | number)[][]) => {
     const csv = rows.map((row) => row.map((cell) => {
       const value = String(cell)
@@ -1537,6 +1556,13 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
               <div className="employee-actions-right">
                 <button className="primary-button" onClick={openAddModal}>+ إضافة موظف</button>
                 <button className="secondary-button" onClick={downloadTemplate}>↓ تحميل القالب Excel</button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setShowArchivedEmployees((current) => !current)}
+                >
+                  {showArchivedEmployees ? 'إخفاء المؤرشفين' : `المؤرشفون (${archivedEmployees.length})`}
+                </button>
               </div>
               <div className="employee-actions-left">
                 <label className="secondary-button import-button">
@@ -1586,9 +1612,38 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
               <div className="table-header">
                 <span>كود الموظف</span><span>الموظف</span><span>القسم</span><span>الفرع</span><span>الراتب الأساسي</span><span>الحالة</span><span />
               </div>
-              {filteredEmployees.map((employee) => <EmployeeRow employee={employee} key={employee.id} full onEdit={openEditModal} />)}
+              {filteredEmployees.map((employee) => (
+                <EmployeeRow
+                  employee={employee}
+                  key={employee.id}
+                  full
+                  onEdit={openEditModal}
+                  onArchive={setEmployeePendingArchive}
+                />
+              ))}
               {filteredEmployees.length === 0 && <div className="empty-state">لا توجد نتائج مطابقة للبحث</div>}
             </div>
+            {showArchivedEmployees && (
+              <div className="card employee-table-card archived-employee-table">
+                <div className="archived-employee-heading">
+                  <h2>الموظفون المؤرشفون</h2>
+                  <p>السجلات السابقة محفوظة، ويمكن إعادة تفعيل الموظف.</p>
+                </div>
+                <div className="table-header">
+                  <span>كود الموظف</span><span>الموظف</span><span>القسم</span><span>الفرع</span><span>الراتب الأساسي</span><span>الحالة</span><span />
+                </div>
+                {archivedEmployees.map((employee) => (
+                  <EmployeeRow
+                    employee={employee}
+                    key={employee.id}
+                    full
+                    archived
+                    onRestore={() => restoreArchivedEmployee(employee.id)}
+                  />
+                ))}
+                {archivedEmployees.length === 0 && <div className="empty-state">لا يوجد موظفون مؤرشفون</div>}
+              </div>
+            )}
           </div>
         )}
 
@@ -2484,6 +2539,33 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
         </div>
       )}
 
+      {employeePendingArchive && (
+        <div className="modal-backdrop" onMouseDown={() => setEmployeePendingArchive(null)}>
+          <section
+            className="modal employee-archive-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="archiveEmployeeTitle"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <h2 id="archiveEmployeeTitle">تأكيد حذف الموظف</h2>
+                <p>{employeePendingArchive.name}</p>
+              </div>
+              <button type="button" aria-label="إغلاق" onClick={() => setEmployeePendingArchive(null)}>×</button>
+            </div>
+            <p className="employee-archive-warning">
+              سيُخفى الموظف من القائمة والعمليات الجديدة، مع الاحتفاظ بسجلاته السابقة وأرشيف الرواتب. يمكنك إعادته من قائمة الموظفين المؤرشفين.
+            </p>
+            <div className="modal-actions">
+              <button type="button" className="secondary-button" onClick={() => setEmployeePendingArchive(null)}>إلغاء</button>
+              <button type="button" className="danger-button" onClick={confirmArchiveEmployee}>تأكيد الحذف</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {showPrintPreview && (
         <div className="print-preview-backdrop">
           <div className="print-preview">
@@ -2708,24 +2790,47 @@ function EmployeeIdentity({ employee }: { employee: Employee }) {
   )
 }
 
-function EmployeeRow({ employee, full = false, onEdit }: { employee: Employee; full?: boolean; onEdit?: (employee: Employee) => void }) {
+function EmployeeRow({
+  employee,
+  full = false,
+  archived = false,
+  onEdit,
+  onArchive,
+  onRestore,
+}: {
+  employee: Employee
+  full?: boolean
+  archived?: boolean
+  onEdit?: (employee: Employee) => void
+  onArchive?: (employee: Employee) => void
+  onRestore?: () => void
+}) {
+  const hasActions = onEdit || onArchive || onRestore
   return (
-    <div className={full ? `table-row full ${onEdit ? 'employee-row' : ''}` : 'table-row compact'}>
+    <div className={full ? `table-row full ${hasActions ? 'employee-row' : ''}` : 'table-row compact'}>
       {full && <span className="employee-code">{getEmployeeCode(employee)}</span>}
       <EmployeeIdentity employee={employee} />
       {full && <>
         <span>{employee.department}</span>
         <span>{employee.branch}</span>
         <span>{formatNumber(employee.salary)} ج.م</span>
-        <StatusBadge status={employee.status} />
-        <button className="more-button" title="تعديل بيانات الموظف" onClick={() => onEdit?.(employee)}>✎</button>
+        <StatusBadge status={archived ? 'مؤرشف' : employee.status} />
+        <div className="employee-row-actions">
+          {onEdit && <button type="button" className="more-button" title="تعديل بيانات الموظف" aria-label={`تعديل بيانات ${employee.name}`} onClick={() => onEdit(employee)}>✎</button>}
+          {onArchive && <button type="button" className="employee-delete-button" title="حذف الموظف" aria-label={`حذف ${employee.name}`} onClick={() => onArchive(employee)}>×</button>}
+          {onRestore && <button type="button" className="employee-restore-button" title="إعادة تفعيل الموظف" aria-label={`إعادة تفعيل ${employee.name}`} onClick={onRestore}>↶</button>}
+        </div>
       </>}
     </div>
   )
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const tone = status === 'نشط' || status === 'مقبولة' || status === 'حاضر' ? 'green' : status === 'قيد الانتظار' || status === 'إجازة' ? 'orange' : 'red'
+  const tone = status === 'نشط' || status === 'مقبولة' || status === 'حاضر'
+    ? 'green'
+    : status === 'قيد الانتظار' || status === 'إجازة'
+      ? 'orange'
+      : status === 'مؤرشف' ? 'gray' : 'red'
   return <span className={`status-badge ${tone}`}>{status}</span>
 }
 
