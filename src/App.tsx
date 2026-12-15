@@ -1196,10 +1196,48 @@ function App() {
                           </tr>
                         ))}
                       </tbody>
+                      <tfoot>
+                        <tr>
+                          <th>إجمالي الفرع</th>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م</td>
+                          <td>{branchEmployees.reduce((sum, employee) => sum + getPayrollWorkDays(employee), 0)} يومًا</td>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م</td>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + (Number.isFinite(employee.extra) ? employee.extra : 0), 0))} ج.م</td>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdvanceTotal(employee), 0))} ج.م</td>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + (Number.isFinite(employee.deductions) ? employee.deductions : 0), 0))} ج.م</td>
+                          <td><strong>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getPayrollNet(employee), 0))} ج.م</strong></td>
+                          <td>—</td>
+                        </tr>
+                      </tfoot>
                     </table>
                   </section>
                 )
               })}
+              <section className="payroll-grand-total">
+                <h3>الإجمالي العام</h3>
+                <table>
+                  <tbody>
+                    <tr>
+                      <th>الراتب</th>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + employee.salary, 0))} ج.م</td>
+                      <th>المستحق</th>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م</td>
+                    </tr>
+                    <tr>
+                      <th>الإضافي</th>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + (Number.isFinite(employee.extra) ? employee.extra : 0), 0))} ج.م</td>
+                      <th>السلف</th>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdvanceTotal(employee), 0))} ج.م</td>
+                    </tr>
+                    <tr>
+                      <th>الخصومات</th>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + (Number.isFinite(employee.deductions) ? employee.deductions : 0), 0))} ج.م</td>
+                      <th>صافي الراتب</th>
+                      <td><strong>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollNet(employee), 0))} ج.م</strong></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </section>
             </div>
           </div>
         </div>
