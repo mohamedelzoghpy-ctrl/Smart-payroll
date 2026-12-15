@@ -126,15 +126,15 @@ function App() {
 
   const exportEmployees = () => {
     downloadExcelFile('employees.csv', [
-      ['الاسم', 'المسمى الوظيفي', 'القسم', 'الفرع', 'الراتب الأساسي', 'الحالة'],
-      ...employees.map((employee) => [employee.name, employee.role, employee.department, employee.branch, employee.salary, employee.status]),
+      ['الاسم', 'المسمى الوظيفي', 'القسم', 'الفرع', 'الراتب الأساسي'],
+      ...employees.map((employee) => [employee.name, employee.role, employee.department, employee.branch, employee.salary]),
     ])
   }
 
   const downloadTemplate = () => {
     downloadExcelFile('employees-template.csv', [
-      ['الاسم', 'المسمى الوظيفي', 'القسم', 'الفرع', 'الراتب الأساسي', 'الحالة'],
-      ['مثال: ليلى أحمد', 'محاسب', 'المالية', branches[0] || 'الفرع الرئيسي', 8000, 'نشط'],
+      ['الاسم', 'المسمى الوظيفي', 'القسم', 'الفرع', 'الراتب الأساسي'],
+      ['مثال: ليلى أحمد', 'محاسب', 'المالية', branches[0] || 'الفرع الرئيسي', 8000],
     ])
   }
 
@@ -173,7 +173,6 @@ function App() {
     const departmentIndex = header.findIndex((value) => value.includes('القسم'))
     const branchIndex = header.findIndex((value) => value.includes('الفرع'))
     const salaryIndex = header.findIndex((value) => value.includes('الراتب'))
-    const statusIndex = header.findIndex((value) => value.includes('الحالة'))
     if ([nameIndex, roleIndex, departmentIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
       setImportMessage('تأكد أن عنوان الأعمدة يطابق قالب الموظفين.')
       event.target.value = ''
@@ -184,7 +183,6 @@ function App() {
       const name = values[nameIndex]?.trim()
       if (!name) return null
       const salary = Number(String(values[salaryIndex] || '0').replace(/[^\d.-]/g, ''))
-      const status = statusIndex >= 0 && values[statusIndex]?.trim() === 'إجازة' ? 'إجازة' : 'نشط'
       return {
         id: Date.now() + index,
         name,
@@ -192,7 +190,7 @@ function App() {
         department: values[departmentIndex]?.trim() || 'عام',
         branch: values[branchIndex]?.trim() || branches[0] || 'الفرع الرئيسي',
         salary: Number.isFinite(salary) ? salary : 0,
-        status: status as Employee['status'],
+        status: 'نشط',
         initials: name.slice(0, 2),
       }
     }).filter((employee): employee is Employee => employee !== null)
