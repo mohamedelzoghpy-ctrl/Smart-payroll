@@ -340,6 +340,8 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
   const [advances, setAdvances] = useState<EmployeeAdvance[]>(() =>
     getStoredState(initialState, 'smartPayrollAdvances', [], (value): value is EmployeeAdvance[] => Array.isArray(value)),
   )
+  const [advanceImportMessage, setAdvanceImportMessage] = useState('')
+  const [advanceImportError, setAdvanceImportError] = useState(false)
 
   const persistedAppState = useMemo(() => ({
     smartPayrollEmployees: employees,
@@ -1013,6 +1015,126 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     const workbook = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(workbook, worksheet, 'الحضور')
     XLSX.writeFile(workbook, `attendance-${attendanceBranch}-${payrollStartDate}-${payrollEndDate}.xlsx`)
+  }
+
+  const downloadAdvancesTemplate = () => {
+    const rows: (string | number)[][] = [
+      ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'مبلغ السلفة'],
+      ...employees.map((employee) => [employee.id, employee.name, employee.branch, '']),
+    ]
+    const worksheet = XLSX.utils.aoa_to_sheet(rows)
+    worksheet['!cols'] = [{ wch: 16 }, { wch: 26 }, { wch: 22 }, { wch: 18 }]
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'السلف')
+    XLSX.writeFile(workbook, 'advances-template.xlsx')
+  }
+
+  const importAdvances = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    setAdvanceImportMessage('')
+    setAdvanceImportError(false)
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
+      const worksheet = workbook.Sheets[workbook.SheetNames[0]]
+      if (!worksheet) {
+        setAdvanceImportMessage('الملف لا يحتوي على ورقة بيانات.')
+        setAdvanceImportError(true)
+        return
+      }
+
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+        header: 1,
+        raw: false,
+        defval: '',
+      })
+      const rows = matrix.map((row) => row.map((value) => String(value ?? '').trim()))
+      if (rows.length < 2) {
+        setAdvanceImportMessage('لا توجد سجلات سلف في الملف.')
+        setAdvanceImportError(true)
+        return
+      }
+
+      const header = rows[0]
+      const codeIndex = header.findIndex((value) => value.includes('كود الموظف'))
+      const nameIndex = header.findIndex((value) => value.includes('اسم الموظف'))
+      const branchIndex = header.findIndex((value) => value.includes('اسم الفرع'))
+      const amountIndex = header.findIndex((value) => value.includes('مبلغ السلفة'))
+      if ([codeIndex, nameIndex, branchIndex, amountIndex].some((index) => index < 0)) {
+        setAdvanceImportMessage('تأكد من وجود الأعمدة: كود الموظف، اسم الموظف، اسم الفرع، ومبلغ السلفة.')
+        setAdvanceImportError(true)
+        return
+      }
+
+      const importedRows: Omit<EmployeeAdvance, 'id'>[] = []
+      const errors: string[] = []
+      rows.slice(1).forEach((values, index) => {
+        if (values.every((value) => !value)) return
+
+        const rowNumber = index + 2
+        const rawCode = normalizeNumerals(values[codeIndex]).trim().replace(/^EMP[-\s]?/i, '')
+        const employeeId = /^\d+$/.test(rawCode) ? Number(rawCode) : NaN
+        const employee = employees.find((item) => item.id === employeeId)
+        if (!employee) {
+          errors.push(`الصف ${rowNumber}: كود الموظف غير موجود.`)
+          return
+        }
+
+        const normalizeText = (value: string) => value.trim().replace(/\s+/g, ' ')
+        if (
+          normalizeText(values[nameIndex]) !== normalizeText(employee.name) ||
+          normalizeText(values[branchIndex]) !== normalizeText(employee.branch)
+        ) {
+          errors.push(`الصف ${rowNumber}: اسم الموظف أو الفرع لا يطابق الكود ${rawCode}.`)
+          return
+        }
+
+        const amountText = normalizeNumerals(values[amountIndex]).replace(/[,\s]/g, '')
+        const amount = Number(amountText)
+        if (!Number.isFinite(amount) || amount <= 0) {
+          errors.push(`الصف ${rowNumber}: مبلغ السلفة يجب أن يكون رقمًا أكبر من صفر.`)
+          return
+        }
+
+        const date = toLocalDateKey(new Date())
+        importedRows.push({
+          employeeId: employee.id,
+          amount,
+          date,
+          notes: 'مستوردة من ملف Excel',
+          deductionType: 'فوري',
+          installmentCount: 1,
+          installmentAmount: amount,
+          startDeductionDate: date,
+        })
+      })
+
+      if (errors.length > 0) {
+        const visibleErrors = errors.slice(0, 5).join(' ')
+        const remainingErrors = errors.length > 5 ? ` وهناك ${errors.length - 5} أخطاء أخرى.` : ''
+        setAdvanceImportMessage(`لم يتم استيراد أي سلفة. ${visibleErrors}${remainingErrors}`)
+        setAdvanceImportError(true)
+        return
+      }
+      if (importedRows.length === 0) {
+        setAdvanceImportMessage('لا توجد سجلات سلف صالحة للاستيراد.')
+        setAdvanceImportError(true)
+        return
+      }
+
+      const firstId = Date.now()
+      setAdvances((current) => [
+        ...current,
+        ...importedRows.map((item, index) => ({ ...item, id: firstId + index })),
+      ])
+      setAdvanceImportMessage(`تم استيراد ${importedRows.length} سلفة. تاريخها اليوم وطريقة خصمها فوري.`)
+    } catch {
+      setAdvanceImportMessage('تعذر قراءة الملف. تأكد أنه ملف Excel صالح وغير تالف.')
+      setAdvanceImportError(true)
+    } finally {
+      event.target.value = ''
+    }
   }
 
   const importAttendance = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -1811,6 +1933,25 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
 
         {page === 'advances' && (
           <div className="content">
+            <section className="card advances-import-card">
+              <div>
+                <h2>استيراد السلف من ملف Excel</h2>
+                <p>يتطلب الملف كود الموظف واسمه وفرعه ومبلغ السلفة. كل صف يضيف سلفة جديدة.</p>
+                <p>تُسجّل السلف المستوردة بتاريخ اليوم وبطريقة خصم فوري.</p>
+              </div>
+              <div className="advances-import-actions">
+                <button type="button" className="secondary-button" onClick={downloadAdvancesTemplate}>↓ تحميل قالب السلف</button>
+                <label className="secondary-button import-button">
+                  ↑ استيراد ملف Excel
+                  <input type="file" accept=".xlsx,.xls" onChange={importAdvances} />
+                </label>
+              </div>
+            </section>
+            {advanceImportMessage && (
+              <div className={`import-message${advanceImportError ? ' error' : ''}`} role="status">
+                {advanceImportMessage}
+              </div>
+            )}
             <form
               className="card adjustment-form-card"
               onSubmit={(event) => {
