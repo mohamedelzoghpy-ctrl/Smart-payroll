@@ -752,7 +752,7 @@ function App() {
                     startDate: attendanceStartDate,
                     endDate: attendanceEndDate,
                   }))
-                  setAttendanceSaveMessage(`تم حفظ بيانات الحضور بنجاح للمدة من ${attendanceStartDate} إلى ${attendanceEndDate}.`)
+                  setAttendanceSaveMessage('تم الحفظ')
                 }}
               >
                 حفظ البيانات
