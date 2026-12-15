@@ -379,17 +379,39 @@ function App() {
               <StatCard label="الخصومات" value="12,680 ج.م" detail="ضرائب وتأمينات وسلف" icon="−" tone="orange" />
               <StatCard label="الصافي للدفع" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="جاهز للمراجعة" icon="✓" tone="violet" />
             </section>
-            <div className="card employee-table-card">
-              <div className="table-header"><span>الموظف</span><span>الأساسي</span><span>البدلات</span><span>الخصومات</span><span>الصافي</span></div>
-              {employees.map((employee) => (
-                <div className="table-row full" key={employee.id}>
-                  <EmployeeIdentity employee={employee} />
-                  <span>{formatNumber(employee.salary)} ج.م</span>
-                  <span>{formatNumber(Math.round(employee.salary * 0.12))} ج.م</span>
-                  <span>{formatNumber(Math.round(employee.salary * 0.08))} ج.م</span>
-                  <strong>{formatNumber(Math.round(employee.salary * 1.04))} ج.م</strong>
-                </div>
-              ))}
+            <div className="payroll-by-branch">
+              {branches.map((branch) => {
+                const branchEmployees = employees.filter((employee) => employee.branch === branch)
+                const branchBasic = branchEmployees.reduce((sum, employee) => sum + employee.salary, 0)
+                const branchNet = Math.round(branchEmployees.reduce((sum, employee) => sum + employee.salary * 1.04, 0))
+                return (
+                  <div className="card branch-payroll-card" key={branch}>
+                    <div className="branch-payroll-header">
+                      <div>
+                        <h2>{branch}</h2>
+                        <p>{branchEmployees.length} موظف</p>
+                      </div>
+                      <div className="branch-payroll-totals">
+                        <span>الأساسي <strong>{formatNumber(branchBasic)} ج.م</strong></span>
+                        <span>الصافي <strong>{formatNumber(branchNet)} ج.م</strong></span>
+                      </div>
+                    </div>
+                    <div className="employee-table-card payroll-table">
+                      <div className="table-header"><span>الموظف</span><span>الأساسي</span><span>البدلات</span><span>الخصومات</span><span>الصافي</span></div>
+                      {branchEmployees.map((employee) => (
+                        <div className="table-row full" key={employee.id}>
+                          <EmployeeIdentity employee={employee} />
+                          <span>{formatNumber(employee.salary)} ج.م</span>
+                          <span>{formatNumber(Math.round(employee.salary * 0.12))} ج.م</span>
+                          <span>{formatNumber(Math.round(employee.salary * 0.08))} ج.م</span>
+                          <strong>{formatNumber(Math.round(employee.salary * 1.04))} ج.م</strong>
+                        </div>
+                      ))}
+                      {branchEmployees.length === 0 && <div className="empty-state">لا يوجد موظفون مرتبطون بهذا الفرع</div>}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           </div>
         )}
