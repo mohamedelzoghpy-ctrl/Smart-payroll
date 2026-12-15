@@ -145,15 +145,15 @@ function App() {
 
   const exportEmployees = () => {
     downloadExcelFile('employees.csv', [
-      ['الاسم', 'القسم', 'الفرع', 'الراتب', 'عدد أيام العمل', 'الإضافي', 'السلف', 'الخصومات'],
-      ...employees.map((employee) => [employee.name, employee.department, employee.branch, employee.salary, Number.isFinite(employee.workDays) ? employee.workDays : 26, Number.isFinite(employee.extra) ? employee.extra : 0, Number.isFinite(employee.advances) ? employee.advances : 0, Number.isFinite(employee.deductions) ? employee.deductions : 0]),
+      ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'الراتب'],
+      ...employees.map((employee) => [employee.id, employee.name, employee.branch, employee.salary]),
     ])
   }
 
   const downloadTemplate = () => {
     downloadExcelFile('employees-template.csv', [
-      ['الاسم', 'القسم', 'الفرع', 'الراتب', 'عدد أيام العمل', 'الإضافي', 'السلف', 'الخصومات'],
-      ['مثال: ليلى أحمد', 'المالية', branches[0] || 'الفرع الرئيسي', 8000, 26, 0, 0, 0],
+      ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'الراتب'],
+      ['EMP-001', 'ليلى أحمد', branches[0] || 'الفرع الرئيسي', 8000],
     ])
   }
 
@@ -187,15 +187,11 @@ function App() {
       return
     }
     const header = parseCsvLine(lines[0])
-    const nameIndex = header.findIndex((value) => value.includes('الاسم'))
-    const departmentIndex = header.findIndex((value) => value.includes('القسم'))
-    const branchIndex = header.findIndex((value) => value.includes('الفرع'))
+    const codeIndex = header.findIndex((value) => value.includes('كود الموظف'))
+    const nameIndex = header.findIndex((value) => value.includes('اسم الموظف'))
+    const branchIndex = header.findIndex((value) => value.includes('اسم الفرع'))
     const salaryIndex = header.findIndex((value) => value.includes('الراتب'))
-    const workDaysIndex = header.findIndex((value) => value.includes('أيام العمل'))
-    const extraIndex = header.findIndex((value) => value.includes('الإضافي'))
-    const advancesIndex = header.findIndex((value) => value.includes('السلف'))
-    const deductionsIndex = header.findIndex((value) => value.includes('الخصومات'))
-    if ([nameIndex, departmentIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
+    if ([codeIndex, nameIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
       setImportMessage('تأكد أن عنوان الأعمدة يطابق قالب الموظفين.')
       event.target.value = ''
       return
@@ -204,21 +200,20 @@ function App() {
       const values = parseCsvLine(line)
       const name = values[nameIndex]?.trim()
       if (!name) return null
+      const code = values[codeIndex]?.trim()
       const salary = Number(String(values[salaryIndex] || '0').replace(/[^\d.-]/g, ''))
-      const workDays = Number(String(workDaysIndex >= 0 ? values[workDaysIndex] : '26').replace(/[^\d.-]/g, ''))
-      const extra = Number(String(extraIndex >= 0 ? values[extraIndex] : '0').replace(/[^\d.-]/g, ''))
-      const advances = Number(String(advancesIndex >= 0 ? values[advancesIndex] : '0').replace(/[^\d.-]/g, ''))
-      const deductions = Number(String(deductionsIndex >= 0 ? values[deductionsIndex] : '0').replace(/[^\d.-]/g, ''))
+      const branch = values[branchIndex]?.trim() || branches[0] || 'الفرع الرئيسي'
+      const numericCode = Number(code.replace(/^EMP-/i, ''))
       return {
-        id: Date.now() + index,
+        id: Number.isFinite(numericCode) && numericCode > 0 ? numericCode : Date.now() + index,
         name,
-        department: values[departmentIndex]?.trim() || 'عام',
-        branch: values[branchIndex]?.trim() || branches[0] || 'الفرع الرئيسي',
+        department: 'عام',
+        branch,
         salary: Number.isFinite(salary) ? salary : 0,
-        workDays: Number.isFinite(workDays) ? Math.min(Math.max(workDays, 0), 31) : 26,
-        extra: Number.isFinite(extra) ? extra : 0,
-        advances: Number.isFinite(advances) ? advances : 0,
-        deductions: Number.isFinite(deductions) ? deductions : 0,
+        workDays: 26,
+        extra: 0,
+        advances: 0,
+        deductions: 0,
         status: 'نشط',
         initials: name.slice(0, 2),
       }
