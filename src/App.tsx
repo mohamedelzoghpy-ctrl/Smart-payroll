@@ -103,10 +103,19 @@ function App() {
     }
   })
   const [attendanceImportMessage, setAttendanceImportMessage] = useState('')
+  const [attendanceSaveMessage, setAttendanceSaveMessage] = useState('')
 
   useEffect(() => {
     localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
   }, [attendanceRecords])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollAttendanceFilters', JSON.stringify({
+      branch: attendanceBranch,
+      startDate: attendanceStartDate,
+      endDate: attendanceEndDate,
+    }))
+  }, [attendanceBranch, attendanceStartDate, attendanceEndDate])
 
   useEffect(() => {
     localStorage.setItem('smartPayrollCompanyName', companyName)
@@ -505,6 +514,21 @@ function App() {
                 />
               </div>
               <div className="attendance-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => {
+                    localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
+                    localStorage.setItem('smartPayrollAttendanceFilters', JSON.stringify({
+                      branch: attendanceBranch,
+                      startDate: attendanceStartDate,
+                      endDate: attendanceEndDate,
+                    }))
+                    setAttendanceSaveMessage(`تم حفظ بيانات الحضور بنجاح للمدة من ${attendanceStartDate} إلى ${attendanceEndDate}.`)
+                  }}
+                >
+                  حفظ البيانات
+                </button>
                 <button type="button" className="secondary-button" onClick={exportAttendance}>↓ تصدير بيان Excel</button>
                 <label className="secondary-button import-button">
                   ↑ إعادة رفع البيان
@@ -513,6 +537,7 @@ function App() {
               </div>
             </div>
             {attendanceImportMessage && <div className="import-message">{attendanceImportMessage}</div>}
+            {attendanceSaveMessage && <div className="settings-success attendance-save-message">{attendanceSaveMessage}</div>}
 
             <AttendanceTable
               employees={employees.filter((employee) => employee.branch === attendanceBranch)}
