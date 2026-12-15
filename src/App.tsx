@@ -14,6 +14,7 @@ type Employee = {
   extra: number
   advances: number
   deductions: number
+  notes: string
   status: 'نشط' | 'إجازة'
   initials: string
 }
@@ -41,11 +42,11 @@ type EmployeeAdvance = {
 }
 
 const employeesSeed: Employee[] = [
-  { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, extra: 400, advances: 500, deductions: 250, status: 'نشط', initials: 'أم' },
-  { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, extra: 300, advances: 300, deductions: 150, status: 'نشط', initials: 'سع' },
-  { id: 3, name: 'محمود حسن', department: 'المالية', branch: 'فرع الجيزة', salary: 14500, workDays: 26, extra: 600, advances: 0, deductions: 300, status: 'إجازة', initials: 'مح' },
-  { id: 4, name: 'نور خالد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 13200, workDays: 25, extra: 350, advances: 400, deductions: 200, status: 'نشط', initials: 'نخ' },
-  { id: 5, name: 'يوسف إبراهيم', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, workDays: 26, extra: 250, advances: 250, deductions: 180, status: 'نشط', initials: 'يإ' },
+  { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, extra: 400, advances: 500, deductions: 250, status: 'نشط', initials: 'أم', notes: '' },
+  { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, extra: 300, advances: 300, deductions: 150, status: 'نشط', initials: 'سع', notes: '' },
+  { id: 3, name: 'محمود حسن', department: 'المالية', branch: 'فرع الجيزة', salary: 14500, workDays: 26, extra: 600, advances: 0, deductions: 300, status: 'إجازة', initials: 'مح', notes: '' },
+  { id: 4, name: 'نور خالد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 13200, workDays: 25, extra: 350, advances: 400, deductions: 200, status: 'نشط', initials: 'نخ', notes: '' },
+  { id: 5, name: 'يوسف إبراهيم', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, workDays: 26, extra: 250, advances: 250, deductions: 180, status: 'نشط', initials: 'يإ', notes: '' },
 ]
 
 const navItems: { id: Page; label: string; icon: string }[] = [
@@ -281,14 +282,15 @@ function App() {
     const extra = Number(form.get('extra') || 0)
     const advances = Number(form.get('advances') || 0)
     const deductions = Number(form.get('deductions') || 0)
+    const notes = String(form.get('notes') || '').trim()
     if (editingEmployee) {
       setEmployees((current) => current.map((employee) => employee.id === editingEmployee.id
-        ? { ...employee, name, department, branch, salary, workDays, extra, advances, deductions, initials: name.slice(0, 2) }
+        ? { ...employee, name, department, branch, salary, workDays, extra, advances, deductions, notes, initials: name.slice(0, 2) }
         : employee))
     } else {
       setEmployees((current) => [
         ...current,
-        { id: Date.now(), name, department, branch, salary, workDays, extra, advances, deductions, status: 'نشط', initials: name.slice(0, 2) },
+        { id: Date.now(), name, department, branch, salary, workDays, extra, advances, deductions, notes, status: 'نشط', initials: name.slice(0, 2) },
       ])
     }
     event.currentTarget.reset()
@@ -887,7 +889,7 @@ function App() {
                       </div>
                     </div>
                     <div className="employee-table-card payroll-table">
-                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>عدد أيام العمل</span><span>المستحق</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span></div>
+                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>عدد أيام العمل</span><span>المستحق</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span><span>الملاحظات</span></div>
                       {branchEmployees.map((employee) => (
                         <div className="table-row full" key={employee.id}>
                           <EmployeeIdentity employee={employee} />
@@ -898,6 +900,7 @@ function App() {
                           <span>{formatNumber(getAdvanceTotal(employee))} ج.م</span>
                           <span>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</span>
                           <strong>{formatNumber(getPayrollNet(employee))} ج.م</strong>
+                          <span>{employee.notes || '—'}</span>
                         </div>
                       ))}
                       {branchEmployees.length === 0 && <div className="empty-state">لا يوجد موظفون مرتبطون بهذا الفرع</div>}
@@ -1108,6 +1111,7 @@ function App() {
               <label>الإضافي<input name="extra" required type="number" min="0" defaultValue={editingEmployee?.extra ?? 0} /></label>
               <label>السلف<input name="advances" required type="number" min="0" defaultValue={editingEmployee?.advances ?? 0} /></label>
               <label>الخصومات<input name="deductions" required type="number" min="0" defaultValue={editingEmployee?.deductions ?? 0} /></label>
+              <label>الملاحظات<textarea name="notes" rows={3} defaultValue={editingEmployee?.notes || ''} placeholder="ملاحظات إضافية للموظف" /></label>
               <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>إلغاء</button><button className="primary-button" type="submit">{editingEmployee ? 'حفظ التعديلات' : 'إضافة الموظف'}</button></div>
             </form>
           </div>
@@ -1174,7 +1178,7 @@ function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th>
+                          <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>الملاحظات</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1188,6 +1192,7 @@ function App() {
                             <td>{formatNumber(getAdvanceTotal(employee))} ج.م</td>
                             <td>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</td>
                             <td><strong>{formatNumber(getPayrollNet(employee))} ج.م</strong></td>
+                            <td>{employee.notes || '—'}</td>
                           </tr>
                         ))}
                       </tbody>
