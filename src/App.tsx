@@ -39,6 +39,7 @@ type BackupPreview = BackupFile & {
 
 type Employee = {
   id: number
+  code: string
   name: string
   department: string
   branch: string
@@ -50,6 +51,67 @@ type Employee = {
   notes: string
   status: 'نشط' | 'إجازة'
   initials: string
+}
+
+function formatEmployeeCode(sequence: number) {
+  return `EMP-${String(sequence).padStart(4, '0')}`
+}
+
+function getEmployeeCode(employee: Employee) {
+  return employee.code.trim() || formatEmployeeCode(employee.id)
+}
+
+function assignMissingEmployeeCodes(employees: Employee[]) {
+  const reservedCodes = new Set(
+    employees.map((employee) => employee.code?.trim().toUpperCase()).filter(Boolean),
+  )
+  const assignedCodes = new Set<string>()
+  let sequence = 1
+
+  return employees.map((employee) => {
+    const existingCode = employee.code?.trim().toUpperCase()
+    if (existingCode && !assignedCodes.has(existingCode)) {
+      assignedCodes.add(existingCode)
+      return { ...employee, code: existingCode }
+    }
+
+    let code = formatEmployeeCode(sequence)
+    while (reservedCodes.has(code) || assignedCodes.has(code)) {
+      sequence += 1
+      code = formatEmployeeCode(sequence)
+    }
+    sequence += 1
+    assignedCodes.add(code)
+    return { ...employee, code }
+  })
+}
+
+function generateEmployeeCode(employees: Employee[]) {
+  const existingCodes = new Set(employees.map((employee) => getEmployeeCode(employee).toUpperCase()))
+  let sequence = 1
+  let code = formatEmployeeCode(sequence)
+  while (existingCodes.has(code)) {
+    sequence += 1
+    code = formatEmployeeCode(sequence)
+  }
+  return code
+}
+
+function getNextEmployeeId(employees: Employee[]) {
+  return employees.reduce((nextId, employee) => Math.max(nextId, employee.id + 1), 1)
+}
+
+function findEmployeeByCode(employees: Employee[], value: string) {
+  const code = normalizeNumerals(value).trim().toUpperCase()
+  const employeeByCode = employees.find((employee) => getEmployeeCode(employee).toUpperCase() === code)
+  if (employeeByCode) return employeeByCode
+
+  const legacyCode = code.replace(/^EMP[-\s]?/, '')
+  if (!/^\d+$/.test(legacyCode)) return undefined
+  const legacyId = Number(legacyCode)
+  return Number.isSafeInteger(legacyId)
+    ? employees.find((employee) => employee.id === legacyId)
+    : undefined
 }
 
 type PayrollAdjustment = {
@@ -306,7 +368,9 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     return { key: toLocalDateKey(today), label: today.toLocaleDateString('ar-EG') }
   })
   const [employees, setEmployees] = useState<Employee[]>(() =>
-    getStoredState(initialState, 'smartPayrollEmployees', [], (value): value is Employee[] => Array.isArray(value)),
+    assignMissingEmployeeCodes(
+      getStoredState(initialState, 'smartPayrollEmployees', [], (value): value is Employee[] => Array.isArray(value)),
+    ),
   )
   const [search, setSearch] = useState('')
   const [employeeNameSearch, setEmployeeNameSearch] = useState('')
@@ -983,7 +1047,21 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     } else {
       setEmployees((current) => [
         ...current,
-        { id: Date.now(), name, department, branch, salary, workDays, extra, advances, deductions, notes, status: 'نشط', initials: name.slice(0, 2) },
+        {
+          id: getNextEmployeeId(current),
+          code: generateEmployeeCode(current),
+          name,
+          department,
+          branch,
+          salary,
+          workDays,
+          extra,
+          advances,
+          deductions,
+          notes,
+          status: 'نشط',
+          initials: name.slice(0, 2),
+        },
       ])
     }
     event.currentTarget.reset()
@@ -1022,7 +1100,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
   const exportEmployees = () => {
     downloadExcelFile('employees.csv', [
       ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'الراتب'],
-      ...employees.map((employee) => [employee.id, employee.name, employee.branch, employee.salary]),
+      ...employees.map((employee) => [getEmployeeCode(employee), employee.name, employee.branch, employee.salary]),
     ])
   }
 
@@ -1032,7 +1110,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     const rows: (string | number)[][] = [
       ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'من تاريخ', 'إلى تاريخ', ...dates.map((date) => toLocalDateKey(date))],
       ...branchEmployees.map((employee) => [
-        employee.id,
+        getEmployeeCode(employee),
         employee.name,
         employee.branch,
         payrollStartDate,
@@ -1053,7 +1131,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     const today = toLocalDateKey(new Date())
     const rows: (string | number)[][] = [
       ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'مبلغ السلفة', 'تاريخ السلفة'],
-      ...employees.map((employee) => [employee.id, employee.name, employee.branch, '', today]),
+      ...employees.map((employee) => [getEmployeeCode(employee), employee.name, employee.branch, '', today]),
     ]
     const worksheet = XLSX.utils.aoa_to_sheet(rows)
     worksheet['!cols'] = [{ wch: 16 }, { wch: 26 }, { wch: 22 }, { wch: 18 }, { wch: 18 }]
@@ -1107,9 +1185,8 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
         if (values.every((value) => !value)) return
 
         const rowNumber = index + 2
-        const rawCode = normalizeNumerals(values[codeIndex]).trim().replace(/^EMP[-\s]?/i, '')
-        const employeeId = /^\d+$/.test(rawCode) ? Number(rawCode) : NaN
-        const employee = employees.find((item) => item.id === employeeId)
+        const rawCode = normalizeNumerals(values[codeIndex]).trim()
+        const employee = findEmployeeByCode(employees, rawCode)
         if (!employee) {
           errors.push(`الصف ${rowNumber}: كود الموظف غير موجود.`)
           return
@@ -1225,7 +1302,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
     lines.slice(1).forEach((values) => {
       const code = values[codeIndex]?.trim()
       if (!code) return
-      const employee = employees.find((item) => String(item.id) === code)
+      const employee = findEmployeeByCode(employees, code)
       if (!employee) return
       dateColumns.forEach((date, columnIndex) => {
         if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -1240,7 +1317,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
 
   const downloadTemplate = () => {
     downloadExcelFile('employees-template.csv', [
-      ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'الراتب'],
+      ['اسم الموظف', 'اسم الفرع', 'الراتب'],
     ])
   }
 
@@ -1274,25 +1351,21 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
       return
     }
     const header = parseCsvLine(lines[0])
-    const codeIndex = header.findIndex((value) => value.includes('كود الموظف'))
     const nameIndex = header.findIndex((value) => value.includes('اسم الموظف'))
     const branchIndex = header.findIndex((value) => value.includes('اسم الفرع'))
     const salaryIndex = header.findIndex((value) => value.includes('الراتب'))
-    if ([codeIndex, nameIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
+    if ([nameIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
       setImportMessage('تأكد أن عنوان الأعمدة يطابق قالب الموظفين.')
       event.target.value = ''
       return
     }
-    const imported = lines.slice(1).map((line, index) => {
+    const imported = lines.slice(1).map((line) => {
       const values = parseCsvLine(line)
       const name = values[nameIndex]?.trim()
       if (!name) return null
-      const code = values[codeIndex]?.trim()
       const salary = Number(normalizeNumerals(String(values[salaryIndex] || '0')).replace(/[^\d.-]/g, ''))
       const branch = values[branchIndex]?.trim() || branches[0] || ''
-      const numericCode = Number(code.replace(/^EMP-/i, ''))
       return {
-        id: Number.isFinite(numericCode) && numericCode > 0 ? numericCode : Date.now() + index,
         name,
         department: 'عام',
         branch,
@@ -1304,12 +1377,24 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
         status: 'نشط',
         initials: name.slice(0, 2),
       }
-    }).filter((employee): employee is Employee => employee !== null)
+    }).filter((employee): employee is Omit<Employee, 'id' | 'code'> => employee !== null)
     if (imported.length === 0) {
       setImportMessage('لم يتم العثور على موظفين صالحين.')
     } else {
-      setEmployees((current) => [...current, ...imported])
-      setImportMessage(`تم استيراد ${imported.length} موظفًا بنجاح.`)
+      setEmployees((current) => {
+        let nextId = getNextEmployeeId(current)
+        const nextEmployees = [...current]
+        imported.forEach((employee) => {
+          nextEmployees.push({
+            ...employee,
+            id: nextId,
+            code: generateEmployeeCode(nextEmployees),
+          })
+          nextId += 1
+        })
+        return nextEmployees
+      })
+      setImportMessage(`تم استيراد ${imported.length} موظفًا وتوليد أكوادهم تلقائيًا.`)
     }
     event.target.value = ''
   }
@@ -1463,6 +1548,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
               </div>
             </div>
             {importMessage && <div className="import-message">{importMessage}</div>}
+            <div className="employee-code-note">يُنشأ كود الموظف تلقائيًا عند الإضافة أو الاستيراد.</div>
             <div className="employee-search-filters">
               <label>
                 <span>اسم الموظف</span>
@@ -1498,7 +1584,7 @@ export function PayrollApp({ username, displayName, onDisplayNameChange, onLogou
             </div>
             <div className="card employee-table-card">
               <div className="table-header">
-                <span>الموظف</span><span>القسم</span><span>الفرع</span><span>الراتب الأساسي</span><span>الحالة</span><span />
+                <span>كود الموظف</span><span>الموظف</span><span>القسم</span><span>الفرع</span><span>الراتب الأساسي</span><span>الحالة</span><span />
               </div>
               {filteredEmployees.map((employee) => <EmployeeRow employee={employee} key={employee.id} full onEdit={openEditModal} />)}
               {filteredEmployees.length === 0 && <div className="empty-state">لا توجد نتائج مطابقة للبحث</div>}
@@ -2625,6 +2711,7 @@ function EmployeeIdentity({ employee }: { employee: Employee }) {
 function EmployeeRow({ employee, full = false, onEdit }: { employee: Employee; full?: boolean; onEdit?: (employee: Employee) => void }) {
   return (
     <div className={full ? `table-row full ${onEdit ? 'employee-row' : ''}` : 'table-row compact'}>
+      {full && <span className="employee-code">{getEmployeeCode(employee)}</span>}
       <EmployeeIdentity employee={employee} />
       {full && <>
         <span>{employee.department}</span>

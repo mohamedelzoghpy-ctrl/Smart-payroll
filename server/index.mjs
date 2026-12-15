@@ -84,8 +84,8 @@ function sendJson(response, status, data, extraHeaders = {}) {
 function summarizeStateValue(key, value) {
   if (value === undefined) return null
   if (key === 'smartPayrollEmployees' && Array.isArray(value)) {
-    return value.slice(0, 100).map(({ id, name, department, branch, salary, status }) => ({
-      id, name, department, branch, salary, status,
+    return value.slice(0, 100).map(({ id, code, name, department, branch, salary, status }) => ({
+      id, code, name, department, branch, salary, status,
     }))
   }
   if (key === 'smartPayrollArchives' && value && typeof value === 'object' && !Array.isArray(value)) {

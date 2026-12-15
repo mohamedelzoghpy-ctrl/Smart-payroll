@@ -69,10 +69,12 @@
 .leave-actions { display:flex; gap:5px; justify-content:flex-end; }.leave-actions button { width:27px; height:27px; border:0; border-radius:7px; }.leave-actions button:first-child { background:#ffecec; color:#db6767; }.leave-actions button:last-child { background:#e8f8ef; color:#35a66c; }
 .page-actions { display:flex; justify-content:flex-start; margin-bottom:14px; }.primary-button,.secondary-button { height:40px; border-radius:9px; padding:0 16px; font-size:12px; }.primary-button { border:0; background:#625be6; color:#fff; }.secondary-button { border:1px solid #e4e6ed; background:#fff; color:#6d7281; }
 .page-actions { justify-content:space-between; align-items:center; }.employee-actions-right,.employee-actions-left { display:flex; align-items:center; gap:8px; }.import-button { display:inline-flex; align-items:center; cursor:pointer; }.import-button input { display:none; }.import-message { margin-bottom:12px; border-radius:8px; background:#eef1ff; color:#5650c7; padding:10px 12px; font-size:12px; }
-.employee-table-card { overflow:hidden; }.table-header,.table-row.full { display:grid; grid-template-columns:2fr 1.25fr 1fr 1fr 34px; align-items:center; }.table-header { height:48px; padding:0 18px; background:#fafbfc; color:#969baa; font-size:10px; border-bottom:1px solid #edf0f5; }.table-row.full { min-height:68px; padding:0 18px; border-bottom:1px solid #f2f3f6; color:#666b7a; font-size:11px; }.table-row.full:last-child { border-bottom:0; }.table-row.full strong { color:#25253a; direction:ltr; text-align:right; }
+.employee-table-card { overflow-x:auto; }.table-header,.table-row.full { display:grid; grid-template-columns:2fr 1.25fr 1fr 1fr 34px; align-items:center; }.table-header { height:48px; padding:0 18px; background:#fafbfc; color:#969baa; font-size:10px; border-bottom:1px solid #edf0f5; }.table-row.full { min-height:68px; padding:0 18px; border-bottom:1px solid #f2f3f6; color:#666b7a; font-size:11px; }.table-row.full:last-child { border-bottom:0; }.table-row.full strong { color:#25253a; direction:ltr; text-align:right; }
 .table-row.full:nth-child(6) { direction:rtl; }
 .employee-table-card .table-header,
-.employee-table-card .employee-row { grid-template-columns:1.7fr 1fr 1fr 1fr 58px 34px; }
+.employee-table-card .employee-row { grid-template-columns:100px minmax(180px,1.7fr) minmax(100px,1fr) minmax(100px,1fr) minmax(120px,1fr) 58px 34px; min-width:760px; }
+.employee-code { color:#4d4d65; direction:ltr; font-variant-numeric:tabular-nums; font-weight:700; text-align:center; }
+.employee-code-note { margin:-4px 0 12px; color:#777d8d; font-size:12px; }
 .status-badge { display:inline-flex; width:max-content; align-items:center; justify-content:center; min-width:58px; height:26px; padding:0 9px; border-radius:20px; font-size:9px; }.status-badge.green { background:#e8f8ef; color:#32a269; }.status-badge.orange { background:#fff3df; color:#d89431; }.status-badge.red { background:#ffeaea; color:#d75f5f; }
 .more-button { border:0; background:transparent; color:#9da2af; letter-spacing:1px; }.empty-state { padding:40px; text-align:center; color:#969baa; }
 .filter-row { display:flex; gap:8px; margin-bottom:14px; }.filter { height:36px; border:1px solid #e8eaf0; border-radius:8px; background:#fff; color:#777d8d; padding:0 13px; font-size:11px; }.filter.active { border-color:#625be6; background:#625be6; color:#fff; }
@@ -105,7 +107,7 @@
   .sidebar,.topbar,.page-actions,.employee-search-filters,.import-message,.more-button { display:none !important; }
   .app-shell,.main,.content { display:block !important; width:100% !important; min-height:auto !important; background:#fff !important; border:0 !important; }
   .employee-table-card { position:absolute; top:0; right:0; width:100%; border:1px solid #999; box-shadow:none; }
-  .employee-table-card .table-header,.employee-table-card .table-row.full { grid-template-columns:2fr 1fr 1fr 1fr 60px 34px; direction:rtl; }
+  .employee-table-card .table-header,.employee-table-card .table-row.full { grid-template-columns:100px 2fr 1.25fr 1fr 1fr 60px 34px; direction:rtl; }
   .employee-table-card .table-row.full { break-inside:avoid; }
   .employee-table-card::before { content:'بيان الموظفين'; display:block; padding:12px; text-align:center; font-size:18px; font-weight:700; border-bottom:1px solid #999; }
 }
@@ -199,4 +201,8 @@
   .audit-values,.close-preview-summary { grid-template-columns:1fr; }
   .storage-error-banner { align-items:flex-start; flex-direction:column; margin:10px 12px 0; }
   .sidebar-footer .icon-button { display:block; width:34px; }
+}
+@media(max-width:760px) {
+  .employee-table-card .table-header,.employee-table-card .employee-row { grid-template-columns:90px minmax(180px,2fr) minmax(100px,1fr) 58px 34px; min-width:560px; }
+  .employee-table-card .table-header span:nth-child(6) { display:none; }
 }
