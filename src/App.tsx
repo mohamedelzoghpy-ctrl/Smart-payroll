@@ -146,10 +146,7 @@ function App() {
   const getPayrollNet = (employee: Employee) =>
     getEmployeeNet(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26)
 
-  const netPayroll = useMemo(
-    () => employees.reduce((total, employee) => total + getPayrollNet(employee), 0),
-    [employees, payrollStartDate, payrollEndDate, attendanceRecords],
-  )
+  const netPayroll = employees.reduce((total, employee) => total + getPayrollNet(employee), 0)
 
   const addEmployee = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
