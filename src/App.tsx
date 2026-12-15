@@ -80,9 +80,9 @@ function getEmployeeNet(employee: Employee, workDaysOverride?: number, periodDay
   return getEmployeeDue(employee, workDaysOverride, periodDays) - advances - deductions
 }
 
-function calculateAdjustmentAmount(employee: Employee, unit: 'يوم' | 'ساعة', quantity: number) {
-  const dailyRate = employee.salary / 26
-  const hourlyRate = dailyRate / 8
+function calculateAdjustmentAmount(employee: Employee, unit: 'يوم' | 'ساعة', quantity: number, workHoursPerDay = 8, workDaysPerMonth = 26) {
+  const dailyRate = employee.salary / workDaysPerMonth
+  const hourlyRate = dailyRate / workHoursPerDay
   return Math.round((unit === 'يوم' ? dailyRate : hourlyRate) * quantity)
 }
 
@@ -104,6 +104,12 @@ function App() {
     }
   })
   const [settingsSaved, setSettingsSaved] = useState(false)
+  const [workHoursPerDay, setWorkHoursPerDay] = useState(() =>
+    Number(localStorage.getItem('smartPayrollWorkHoursPerDay')) || 8,
+  )
+  const [workDaysPerMonth, setWorkDaysPerMonth] = useState(() =>
+    Number(localStorage.getItem('smartPayrollWorkDaysPerMonth')) || 26,
+  )
   const [importMessage, setImportMessage] = useState('')
   const [selectedPayrollBranch, setSelectedPayrollBranch] = useState('الكل')
   const [payrollStartDate, setPayrollStartDate] = useState('2026-12-01')
@@ -151,6 +157,14 @@ function App() {
   useEffect(() => {
     localStorage.setItem('smartPayrollBranches', JSON.stringify(branches))
   }, [branches])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollWorkHoursPerDay', String(workHoursPerDay))
+  }, [workHoursPerDay])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollWorkDaysPerMonth', String(workDaysPerMonth))
+  }, [workDaysPerMonth])
 
   const filteredEmployees = useMemo(
     () => employees.filter((employee) => `${employee.name} ${employee.department} ${employee.branch}`.includes(search)),
@@ -633,7 +647,7 @@ function App() {
                     date,
                     unit,
                     quantity,
-                    amount: calculateAdjustmentAmount(employee, unit, quantity),
+                    amount: calculateAdjustmentAmount(employee, unit, quantity, workHoursPerDay, workDaysPerMonth),
                   },
                 ])
                 event.currentTarget.reset()
@@ -796,9 +810,15 @@ function App() {
                 const form = new FormData(event.currentTarget)
                 const nextCompanyName = String(form.get('companyName') || '').trim()
                 const nextBranches = branches.map((branch) => branch.trim()).filter(Boolean)
+                const nextWorkHoursPerDay = Number(form.get('workHoursPerDay'))
+                const nextWorkDaysPerMonth = Number(form.get('workDaysPerMonth'))
                 if (!nextCompanyName || nextBranches.length === 0) return
+                if (!Number.isFinite(nextWorkHoursPerDay) || nextWorkHoursPerDay <= 0) return
+                if (!Number.isFinite(nextWorkDaysPerMonth) || nextWorkDaysPerMonth <= 0) return
                 setCompanyName(nextCompanyName)
                 setBranches(nextBranches)
+                setWorkHoursPerDay(nextWorkHoursPerDay)
+                setWorkDaysPerMonth(nextWorkDaysPerMonth)
                 setSettingsSaved(true)
               }}
             >
@@ -807,6 +827,14 @@ function App() {
               </div>
               <div className="settings-form">
                 <label>اسم الشركة<input name="companyName" required defaultValue={companyName} /></label>
+                <div className="work-time-settings">
+                  <label>ساعات العمل يوميًا
+                    <input name="workHoursPerDay" type="number" min="1" max="24" step="0.25" required defaultValue={workHoursPerDay} />
+                  </label>
+                  <label>أيام العمل شهريًا
+                    <input name="workDaysPerMonth" type="number" min="1" max="31" step="1" required defaultValue={workDaysPerMonth} />
+                  </label>
+                </div>
                 <div className="branches-section">
                   <div className="branches-header">
                     <span>الفروع</span>
