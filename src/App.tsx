@@ -100,6 +100,8 @@ function App() {
   )
   const [employees, setEmployees] = useState<Employee[]>(employeesSeed)
   const [search, setSearch] = useState('')
+  const [employeeNameSearch, setEmployeeNameSearch] = useState('')
+  const [employeeBranchFilter, setEmployeeBranchFilter] = useState('الكل')
   const [showEmployeeModal, setShowEmployeeModal] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
   const [companyName, setCompanyName] = useState(() => localStorage.getItem('smartPayrollCompanyName') || 'Smart Payroll')
@@ -192,8 +194,14 @@ function App() {
   }, [workDaysPerMonth])
 
   const filteredEmployees = useMemo(
-    () => employees.filter((employee) => `${employee.name} ${employee.department} ${employee.branch}`.includes(search)),
-    [employees, search],
+    () => employees.filter((employee) => {
+      const matchesName = `${employee.name} ${employee.department} ${employee.branch}`
+        .toLowerCase()
+        .includes(employeeNameSearch.trim().toLowerCase())
+      const matchesBranch = employeeBranchFilter === 'الكل' || employee.branch === employeeBranchFilter
+      return matchesName && matchesBranch
+    }),
+    [employees, employeeNameSearch, employeeBranchFilter],
   )
 
   const payrollPeriodDates = getDateRange(payrollStartDate, payrollEndDate)
@@ -606,6 +614,39 @@ function App() {
               </div>
             </div>
             {importMessage && <div className="import-message">{importMessage}</div>}
+            <div className="employee-search-filters">
+              <label>
+                <span>اسم الموظف</span>
+                <input
+                  type="search"
+                  value={employeeNameSearch}
+                  onChange={(event) => setEmployeeNameSearch(event.target.value)}
+                  placeholder="ابحث باسم الموظف"
+                />
+              </label>
+              <label>
+                <span>الفرع</span>
+                <select
+                  value={employeeBranchFilter}
+                  onChange={(event) => setEmployeeBranchFilter(event.target.value)}
+                >
+                  <option>الكل</option>
+                  {branches.map((branch) => <option key={branch}>{branch}</option>)}
+                </select>
+              </label>
+              {(employeeNameSearch || employeeBranchFilter !== 'الكل') && (
+                <button
+                  type="button"
+                  className="secondary-button employee-filter-reset"
+                  onClick={() => {
+                    setEmployeeNameSearch('')
+                    setEmployeeBranchFilter('الكل')
+                  }}
+                >
+                  مسح البحث
+                </button>
+              )}
+            </div>
             <div className="card employee-table-card">
               <div className="table-header">
                 <span>الموظف</span><span>القسم</span><span>الفرع</span><span>الراتب الأساسي</span><span>الحالة</span><span />
