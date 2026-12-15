@@ -83,9 +83,8 @@ function toLocalDateKey(date: Date) {
 
 function getEmployeeDue(employee: Employee, workDaysOverride?: number, periodDays = 26) {
   const workDays = workDaysOverride ?? (Number.isFinite(employee.workDays) ? employee.workDays : 26)
-  const extra = Number.isFinite(employee.extra) ? employee.extra : 0
   const safePeriodDays = Math.max(periodDays, 1)
-  return Math.round(employee.salary * Math.min(Math.max(workDays, 0), safePeriodDays) / safePeriodDays) + extra
+  return Math.round(employee.salary * Math.min(Math.max(workDays, 0), safePeriodDays) / safePeriodDays)
 }
 
 function calculateAdjustmentAmount(employee: Employee, unit: 'يوم' | 'ساعة', quantity: number, workHoursPerDay = 8, workDaysPerMonth = 26) {
@@ -99,7 +98,16 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     localStorage.getItem('smartPayrollSidebarCollapsed') === 'true',
   )
-  const [employees, setEmployees] = useState<Employee[]>(employeesSeed)
+  const [employees, setEmployees] = useState<Employee[]>(() => {
+    try {
+      const saved = localStorage.getItem('smartPayrollEmployees')
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (Array.isArray(parsed)) return parsed as Employee[]
+      }
+    } catch {}
+    return employeesSeed
+  })
   const [search, setSearch] = useState('')
   const [employeeNameSearch, setEmployeeNameSearch] = useState('')
   const [employeeBranchFilter, setEmployeeBranchFilter] = useState('الكل')
@@ -176,6 +184,15 @@ function App() {
   }, [attendanceBranch, attendanceStartDate, attendanceEndDate])
 
   useEffect(() => {
+    setAttendanceStartDate(payrollStartDate)
+    setAttendanceEndDate(payrollEndDate)
+  }, [payrollStartDate, payrollEndDate])
+
+  useEffect(() => {
+    if (selectedPayrollBranch !== 'الكل') setAttendanceBranch(selectedPayrollBranch)
+  }, [selectedPayrollBranch])
+
+  useEffect(() => {
     localStorage.setItem('smartPayrollAdjustments', JSON.stringify(adjustments))
   }, [adjustments])
 
@@ -190,6 +207,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('smartPayrollBranches', JSON.stringify(branches))
   }, [branches])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollEmployees', JSON.stringify(employees))
+  }, [employees])
 
   useEffect(() => {
     localStorage.setItem('smartPayrollWorkHoursPerDay', String(workHoursPerDay))
@@ -218,7 +239,9 @@ function App() {
     const hasAttendanceData = payrollPeriodDates.some(
       (date) => Object.prototype.hasOwnProperty.call(attendanceRecords, `${employee.id}-${toLocalDateKey(date)}`),
     )
-    return hasAttendanceData ? recordedDays : (Number.isFinite(employee.workDays) ? employee.workDays : payrollPeriodDates.length)
+    return hasAttendanceData
+      ? recordedDays
+      : (Number.isFinite(employee.workDays) ? employee.workDays : workDaysPerMonth)
   }
   const getAdjustmentTotals = (employee: Employee) => adjustments
     .filter((item) =>
@@ -262,16 +285,18 @@ function App() {
     return total + installments
   }, 0)
   const getPayrollDue = (employee: Employee) =>
-    getEmployeeDue(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) +
+    getEmployeeDue(employee, getPayrollWorkDays(employee), workDaysPerMonth) +
     getAdjustmentTotals(employee).extra
-  const getPayrollNet = (employee: Employee) =>
-    getEmployeeDue(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) -
-    (Number.isFinite(employee.deductions) ? employee.deductions : 0) +
-    getAdjustmentTotals(employee).extra -
-    getAdjustmentTotals(employee).deduction -
-    getAdvanceTotal(employee)
+  const getPayrollNet = (employee: Employee) => {
+    const baseDue = getEmployeeDue(employee, getPayrollWorkDays(employee), workDaysPerMonth)
+    const totals = getAdjustmentTotals(employee)
+    return baseDue + totals.extra - totals.deduction - getAdvanceTotal(employee)
+  }
 
-  const netPayroll = employees.reduce((total, employee) => total + getPayrollNet(employee), 0)
+  const payrollStatsEmployees = selectedPayrollBranch === 'الكل'
+    ? employees
+    : employees.filter((employee) => employee.branch === selectedPayrollBranch)
+  const netPayroll = payrollStatsEmployees.reduce((total, employee) => total + getPayrollNet(employee), 0)
   const previewAdjustmentEmployee = employees.find((employee) =>
     `${employee.name} - ${employee.branch}` === adjustmentEmployeeName ||
     employee.name === adjustmentEmployeeName,
@@ -295,9 +320,9 @@ function App() {
     const branch = String(form.get('branch') || branches[0] || 'الفرع الرئيسي')
     const salary = Number(form.get('salary') || 0)
     const workDays = Number(form.get('workDays') || 26)
-    const extra = Number(form.get('extra') || 0)
-    const advances = Number(form.get('advances') || 0)
-    const deductions = Number(form.get('deductions') || 0)
+    const extra = 0
+    const advances = 0
+    const deductions = 0
     const notes = String(form.get('notes') || '').trim()
     if (editingEmployee) {
       setEmployees((current) => current.map((employee) => employee.id === editingEmployee.id
@@ -858,9 +883,9 @@ function App() {
         {page === 'payroll' && (
           <div className="content">
             <section className="stats-grid">
-              <StatCard label="إجمالي الأساسي" value={`${formatNumber(employees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م`} detail="الرواتب الأساسية" icon="₪" tone="blue" />
-              <StatCard label="المستحقات" value={`${formatNumber(employees.reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م`} detail="بعد احتساب الحضور" icon="+" tone="green" />
-              <StatCard label="السلف والخصومات" value={`${formatNumber(employees.reduce((sum, employee) => sum + getAdvanceTotal(employee) + getAdjustmentTotals(employee).deduction, 0))} ج.م`} detail="إجمالي الاستقطاعات" icon="−" tone="orange" />
+              <StatCard label="إجمالي الأساسي" value={`${formatNumber(payrollStatsEmployees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م`} detail="الرواتب الأساسية" icon="₪" tone="blue" />
+              <StatCard label="المستحقات" value={`${formatNumber(payrollStatsEmployees.reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م`} detail="بعد احتساب الحضور والإضافي" icon="+" tone="green" />
+              <StatCard label="السلف والخصومات" value={`${formatNumber(payrollStatsEmployees.reduce((sum, employee) => sum + getAdvanceTotal(employee) + getAdjustmentTotals(employee).deduction, 0))} ج.م`} detail="إجمالي الاستقطاعات" icon="−" tone="orange" />
               <StatCard label="الصافي للدفع" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="جاهز للمراجعة" icon="✓" tone="violet" />
             </section>
             <div className="payroll-filter">
@@ -921,9 +946,9 @@ function App() {
                           <span>{formatNumber(employee.salary)} ج.م</span>
                           <span>{getPayrollWorkDays(employee)} يومًا</span>
                           <span>{formatNumber(getPayrollDue(employee))} ج.م</span>
-                          <span>{formatNumber(Number.isFinite(employee.extra) ? employee.extra : 0)} ج.م</span>
+                          <span>{formatNumber(getAdjustmentTotals(employee).extra)} ج.م</span>
                           <span>{formatNumber(getAdvanceTotal(employee))} ج.م</span>
-                          <span>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</span>
+                          <span>{formatNumber(getAdjustmentTotals(employee).deduction)} ج.م</span>
                           <strong>{formatNumber(getPayrollNet(employee))} ج.م</strong>
                           <span>{employee.notes || '—'}</span>
                         </div>
@@ -1133,9 +1158,6 @@ function App() {
               </label>
               <label>الراتب<input name="salary" required type="number" min="0" defaultValue={editingEmployee?.salary || ''} placeholder="8000" /></label>
               <label>عدد أيام العمل<input name="workDays" required type="number" min="0" max="31" defaultValue={editingEmployee?.workDays ?? 26} /></label>
-              <label>الإضافي<input name="extra" required type="number" min="0" defaultValue={editingEmployee?.extra ?? 0} /></label>
-              <label>السلف<input name="advances" required type="number" min="0" defaultValue={editingEmployee?.advances ?? 0} /></label>
-              <label>الخصومات<input name="deductions" required type="number" min="0" defaultValue={editingEmployee?.deductions ?? 0} /></label>
               <label>الملاحظات<textarea name="notes" rows={3} defaultValue={editingEmployee?.notes || ''} placeholder="ملاحظات إضافية للموظف" /></label>
               <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>إلغاء</button><button className="primary-button" type="submit">{editingEmployee ? 'حفظ التعديلات' : 'إضافة الموظف'}</button></div>
             </form>
@@ -1213,9 +1235,9 @@ function App() {
                             <td>{formatNumber(employee.salary)} ج.م</td>
                             <td>{getPayrollWorkDays(employee)}</td>
                             <td>{formatNumber(getPayrollDue(employee))} ج.م</td>
-                            <td>{formatNumber(Number.isFinite(employee.extra) ? employee.extra : 0)} ج.م</td>
+                            <td>{formatNumber(getAdjustmentTotals(employee).extra)} ج.م</td>
                             <td>{formatNumber(getAdvanceTotal(employee))} ج.م</td>
-                            <td>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</td>
+                            <td>{formatNumber(getAdjustmentTotals(employee).deduction)} ج.م</td>
                             <td><strong>{formatNumber(getPayrollNet(employee))} ج.م</strong></td>
                             <td>{employee.notes || '—'}</td>
                           </tr>
@@ -1227,9 +1249,9 @@ function App() {
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م</td>
                           <td>{branchEmployees.reduce((sum, employee) => sum + getPayrollWorkDays(employee), 0)} يومًا</td>
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م</td>
-                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + (Number.isFinite(employee.extra) ? employee.extra : 0), 0))} ج.م</td>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdjustmentTotals(employee).extra, 0))} ج.م</td>
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdvanceTotal(employee), 0))} ج.م</td>
-                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + (Number.isFinite(employee.deductions) ? employee.deductions : 0), 0))} ج.م</td>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdjustmentTotals(employee).deduction, 0))} ج.م</td>
                           <td><strong>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getPayrollNet(employee), 0))} ج.م</strong></td>
                           <td>—</td>
                         </tr>
@@ -1252,9 +1274,9 @@ function App() {
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + employee.salary, 0))} ج.م</td>
                       <td>{employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollWorkDays(employee), 0)} يومًا</td>
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م</td>
-                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + (Number.isFinite(employee.extra) ? employee.extra : 0), 0))} ج.م</td>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdjustmentTotals(employee).extra, 0))} ج.م</td>
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdvanceTotal(employee), 0))} ج.م</td>
-                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + (Number.isFinite(employee.deductions) ? employee.deductions : 0), 0))} ج.م</td>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdjustmentTotals(employee).deduction, 0))} ج.م</td>
                       <td><strong>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollNet(employee), 0))} ج.م</strong></td>
                       <td>—</td>
                     </tr>
