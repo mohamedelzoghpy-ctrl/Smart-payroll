@@ -12,7 +12,7 @@
 .sidebar-toggle:hover { background:#f3f2ff; color:#625be6; }
 .app-shell.sidebar-collapsed .sidebar-toggle { position:absolute; top:78px; right:22px; transform:rotate(180deg); }
 .app-shell.sidebar-collapsed .brand { position:relative; }
-.sidebar { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; padding:24px 18px 16px; background:#fff; border-left:1px solid #edf0f5; overflow:hidden; transition:padding .28s ease; }
+.sidebar { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; padding:24px 18px 16px; background:#fff; border-left:1px solid #edf0f5; font-family:'Noto Sans Arabic',Inter,'Segoe UI',Tahoma,Arial,sans-serif; overflow:hidden; transition:padding .28s ease; }
 .brand { display:flex; align-items:center; gap:11px; padding:0 8px 28px; }
 .brand>div:nth-child(2) { transition:width .28s ease,opacity .2s ease; }
 .brand-mark { width:42px; height:42px; border-radius:12px; display:grid; place-items:center; color:#fff; font-weight:800; background:linear-gradient(135deg,#635bff,#8b63f4); transition:width .28s ease,height .28s ease; }

@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@e965/xlsx": "^0.20.3",
+    "@fontsource/noto-sans-arabic": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -50,7 +51,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "Smart-Payroll-Setup-${version}-${arch}.${ext}"
