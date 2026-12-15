@@ -73,6 +73,10 @@ function App() {
   const [selectedPayrollBranch, setSelectedPayrollBranch] = useState('الكل')
   const [payrollStartDate, setPayrollStartDate] = useState('2026-12-01')
   const [payrollEndDate, setPayrollEndDate] = useState('2026-12-31')
+  const [attendanceBranch, setAttendanceBranch] = useState(branches[0] || 'الفرع الرئيسي')
+  const [attendanceStartDate, setAttendanceStartDate] = useState('2026-12-01')
+  const [attendanceEndDate, setAttendanceEndDate] = useState('2026-12-31')
+  const [attendanceRecords, setAttendanceRecords] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     localStorage.setItem('smartPayrollCompanyName', companyName)
@@ -363,23 +367,42 @@ function App() {
 
         {page === 'attendance' && (
           <div className="content">
-            <section className="stats-grid">
-              <StatCard label="حاضرون" value="42" detail="93% من الموظفين" icon="✓" tone="green" />
-              <StatCard label="متأخرون" value="3" detail="أقل من ساعة" icon="◷" tone="orange" />
-              <StatCard label="غائبون" value="2" detail="يحتاجون مراجعة" icon="!" tone="red" />
-            </section>
-            <div className="card employee-table-card">
-              <div className="table-header"><span>الموظف</span><span>الحضور</span><span>الانصراف</span><span>ساعات العمل</span><span>الحالة</span></div>
-              {employees.map((employee, index) => (
-                <div className="table-row full" key={employee.id}>
-                  <EmployeeIdentity employee={employee} />
-                  <span>{index % 4 === 3 ? '—' : '09:0' + index}</span>
-                  <span>{index % 4 === 3 ? '—' : '17:0' + index}</span>
-                  <span>{index % 4 === 3 ? '—' : '8 ساعات'}</span>
-                  <span><StatusBadge status={index % 4 === 3 ? 'غائب' : 'حاضر'} /></span>
-                </div>
-              ))}
+            <div className="attendance-filters">
+              <div className="attendance-filter-item">
+                <label htmlFor="attendanceBranch">الفرع</label>
+                <select id="attendanceBranch" value={attendanceBranch} onChange={(event) => setAttendanceBranch(event.target.value)}>
+                  {branches.map((branch) => <option key={branch}>{branch}</option>)}
+                </select>
+              </div>
+              <div className="attendance-filter-item">
+                <label htmlFor="attendanceStartDate">من تاريخ</label>
+                <input
+                  id="attendanceStartDate"
+                  type="date"
+                  value={attendanceStartDate}
+                  max={attendanceEndDate}
+                  onChange={(event) => setAttendanceStartDate(event.target.value)}
+                />
+              </div>
+              <div className="attendance-filter-item">
+                <label htmlFor="attendanceEndDate">إلى تاريخ</label>
+                <input
+                  id="attendanceEndDate"
+                  type="date"
+                  value={attendanceEndDate}
+                  min={attendanceStartDate}
+                  onChange={(event) => setAttendanceEndDate(event.target.value)}
+                />
+              </div>
             </div>
+
+            <AttendanceTable
+              employees={employees.filter((employee) => employee.branch === attendanceBranch)}
+              startDate={attendanceStartDate}
+              endDate={attendanceEndDate}
+              records={attendanceRecords}
+              onToggle={(key) => setAttendanceRecords((current) => ({ ...current, [key]: !current[key] }))}
+            />
           </div>
         )}
 
@@ -613,6 +636,89 @@ function EmployeeRow({ employee, full = false, onEdit }: { employee: Employee; f
 function StatusBadge({ status }: { status: string }) {
   const tone = status === 'نشط' || status === 'مقبولة' || status === 'حاضر' ? 'green' : status === 'قيد الانتظار' || status === 'إجازة' ? 'orange' : 'red'
   return <span className={`status-badge ${tone}`}>{status}</span>
+}
+
+function AttendanceTable({
+  employees,
+  startDate,
+  endDate,
+  records,
+  onToggle,
+}: {
+  employees: Employee[]
+  startDate: string
+  endDate: string
+  records: Record<string, boolean>
+  onToggle: (key: string) => void
+}) {
+  const start = new Date(`${startDate}T00:00:00`)
+  const end = new Date(`${endDate}T00:00:00`)
+  const days: Date[] = []
+
+  if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end) {
+    for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
+      days.push(new Date(date))
+    }
+  }
+
+  return (
+    <div className="card attendance-table-card">
+      <div className="attendance-table-header">
+        <h2>سجل حضور الموظفين</h2>
+        <p>{days.length} يوم محدد</p>
+      </div>
+      <div className="attendance-table-scroll">
+        <table className="attendance-table">
+          <thead>
+            <tr>
+              <th>الموظف</th>
+              {days.map((day) => (
+                <th key={day.toISOString()}>
+                  <span>{day.toLocaleDateString('ar-EG', { weekday: 'narrow' })}</span>
+                  <strong>{day.getDate()}</strong>
+                </th>
+              ))}
+              <th>أيام الحضور</th>
+            </tr>
+          </thead>
+          <tbody>
+            {employees.map((employee) => {
+              const presentDays = days.filter((day) => records[`${employee.id}-${day.toISOString().slice(0, 10)}`]).length
+              return (
+                <tr key={employee.id}>
+                  <td>
+                    <EmployeeIdentity employee={employee} />
+                  </td>
+                  {days.map((day) => {
+                    const dateKey = day.toISOString().slice(0, 10)
+                    const recordKey = `${employee.id}-${dateKey}`
+                    return (
+                      <td key={recordKey}>
+                        <label className="attendance-checkbox" title={`حضور ${employee.name} يوم ${dateKey}`}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(records[recordKey])}
+                            onChange={() => onToggle(recordKey)}
+                          />
+                          <span>حضور</span>
+                        </label>
+                      </td>
+                    )
+                  })}
+                  <td><strong className="attendance-count">{presentDays}</strong></td>
+                </tr>
+              )
+            })}
+            {employees.length === 0 && (
+              <tr>
+                <td colSpan={days.length + 2} className="empty-state">لا يوجد موظفون مرتبطون بهذا الفرع</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
 }
 
 function LeaveRequest({ name, type, dates, status, full = false }: { name: string; type: string; dates: string; status: string; full?: boolean }) {
