@@ -104,6 +104,7 @@ function App() {
   const [employeeBranchFilter, setEmployeeBranchFilter] = useState('الكل')
   const [showEmployeeModal, setShowEmployeeModal] = useState(false)
   const [showPrintPreview, setShowPrintPreview] = useState(false)
+  const [showPayrollPrintPreview, setShowPayrollPrintPreview] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
   const [companyName, setCompanyName] = useState(() => localStorage.getItem('smartPayrollCompanyName') || 'Smart Payroll')
   const [branches, setBranches] = useState(() => {
@@ -866,6 +867,7 @@ function App() {
                   onChange={(event) => setPayrollEndDate(event.target.value)}
                 />
               </div>
+              <button type="button" className="secondary-button payroll-print-button" onClick={() => setShowPayrollPrintPreview(true)}>▣ طباعة بيان المرتبات</button>
             </div>
             <div className="payroll-by-branch">
               {(selectedPayrollBranch === 'الكل' ? branches : branches.filter((branch) => branch === selectedPayrollBranch)).map((branch) => {
@@ -1144,6 +1146,55 @@ function App() {
                   {filteredEmployees.length === 0 && <tr><td colSpan={5}>لا توجد نتائج مطابقة</td></tr>}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPayrollPrintPreview && (
+        <div className="print-preview-backdrop payroll-print-preview">
+          <div className="print-preview">
+            <div className="print-preview-toolbar">
+              <h2>معاينة بيان المرتبات</h2>
+              <div>
+                <button type="button" className="secondary-button" onClick={() => setShowPayrollPrintPreview(false)}>إغلاق</button>
+                <button type="button" className="primary-button" onClick={() => window.print()}>طباعة</button>
+              </div>
+            </div>
+            <div className="print-preview-report payroll-print-report">
+              <h1>{companyName}</h1>
+              <h2>بيان المرتبات</h2>
+              <p>الفترة من {payrollStartDate} إلى {payrollEndDate}</p>
+              {(selectedPayrollBranch === 'الكل' ? branches : branches.filter((branch) => branch === selectedPayrollBranch)).map((branch) => {
+                const branchEmployees = employees.filter((employee) => employee.branch === branch)
+                if (branchEmployees.length === 0) return null
+                return (
+                  <section key={branch}>
+                    <h3>{branch}</h3>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {branchEmployees.map((employee) => (
+                          <tr key={employee.id}>
+                            <td>{employee.name}</td>
+                            <td>{formatNumber(employee.salary)} ج.م</td>
+                            <td>{getPayrollWorkDays(employee)}</td>
+                            <td>{formatNumber(getPayrollDue(employee))} ج.م</td>
+                            <td>{formatNumber(Number.isFinite(employee.extra) ? employee.extra : 0)} ج.م</td>
+                            <td>{formatNumber(getAdvanceTotal(employee))} ج.م</td>
+                            <td>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</td>
+                            <td><strong>{formatNumber(getPayrollNet(employee))} ج.م</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </section>
+                )
+              })}
             </div>
           </div>
         </div>
