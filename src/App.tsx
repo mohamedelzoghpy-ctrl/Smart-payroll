@@ -613,8 +613,11 @@ function App() {
               onSubmit={(event) => {
                 event.preventDefault()
                 const form = new FormData(event.currentTarget)
-                const employeeId = Number(form.get('employeeId'))
-                const employee = employees.find((item) => item.id === employeeId)
+                const employeeName = String(form.get('employeeName') || '').trim()
+                const employee = employees.find((item) =>
+                  `${item.name} - ${item.branch}` === employeeName ||
+                  item.name === employeeName,
+                )
                 if (!employee) return
                 const type = String(form.get('type')) as 'إضافي' | 'خصم'
                 const date = String(form.get('date'))
@@ -625,7 +628,7 @@ function App() {
                   ...current,
                   {
                     id: Date.now(),
-                    employeeId,
+                    employeeId: employee.id,
                     type,
                     date,
                     unit,
@@ -641,11 +644,18 @@ function App() {
               </div>
               <div className="adjustment-form-grid">
                 <label>الموظف
-                  <select name="employeeId" required>
+                  <input
+                    name="employeeName"
+                    list="employeeNames"
+                    required
+                    autoComplete="off"
+                    placeholder="ابحث باسم الموظف"
+                  />
+                  <datalist id="employeeNames">
                     {employees.map((employee) => (
-                      <option key={employee.id} value={employee.id}>{employee.name} - {employee.branch}</option>
+                      <option key={employee.id} value={`${employee.name} - ${employee.branch}`} />
                     ))}
-                  </select>
+                  </datalist>
                 </label>
                 <label>النوع
                   <select name="type" required>
