@@ -814,11 +814,11 @@ function App() {
                     <option>يوم</option>
                   </select>
                 </label>
+                <label>العدد<input name="quantity" type="number" min="0.25" step="0.25" required placeholder="مثال: 2" value={adjustmentQuantity} onChange={(event) => setAdjustmentQuantity(event.target.value)} /></label>
                 <div className="adjustment-calculated-box">
                   <span>المبلغ المحسوب</span>
                   <strong>{formatNumber(previewAdjustmentAmount)} ج.م</strong>
                 </div>
-                <label>العدد<input name="quantity" type="number" min="0.25" step="0.25" required placeholder="مثال: 2" value={adjustmentQuantity} onChange={(event) => setAdjustmentQuantity(event.target.value)} /></label>
                 <button type="submit" className="primary-button adjustment-submit">حفظ السجل</button>
               </div>
             </form>
