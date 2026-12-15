@@ -34,6 +34,10 @@ type EmployeeAdvance = {
   amount: number
   date: string
   notes: string
+  deductionType: 'فوري' | 'دفعات'
+  installmentCount: number
+  installmentAmount: number
+  startDeductionDate: string
 }
 
 const employeesSeed: Employee[] = [
@@ -81,12 +85,6 @@ function getEmployeeDue(employee: Employee, workDaysOverride?: number, periodDay
   const extra = Number.isFinite(employee.extra) ? employee.extra : 0
   const safePeriodDays = Math.max(periodDays, 1)
   return Math.round(employee.salary * Math.min(Math.max(workDays, 0), safePeriodDays) / safePeriodDays) + extra
-}
-
-function getEmployeeNet(employee: Employee, workDaysOverride?: number, periodDays = 26) {
-  const advances = Number.isFinite(employee.advances) ? employee.advances : 0
-  const deductions = Number.isFinite(employee.deductions) ? employee.deductions : 0
-  return getEmployeeDue(employee, workDaysOverride, periodDays) - advances - deductions
 }
 
 function calculateAdjustmentAmount(employee: Employee, unit: 'يوم' | 'ساعة', quantity: number, workHoursPerDay = 8, workDaysPerMonth = 26) {
@@ -214,18 +212,40 @@ function App() {
       }),
       { extra: 0, deduction: 0 },
     )
-  const getAdvanceTotal = (employee: Employee) => advances
-    .filter((item) =>
-      item.employeeId === employee.id &&
-      item.date >= payrollStartDate &&
-      item.date <= payrollEndDate,
-    )
-    .reduce((total, item) => total + item.amount, 0)
+  const getAdvanceTotal = (employee: Employee) => advances.reduce((total, item) => {
+    if (item.employeeId !== employee.id) return total
+    if (!item.deductionType) {
+      return item.date >= payrollStartDate && item.date <= payrollEndDate
+        ? total + item.amount
+        : total
+    }
+    if (item.deductionType === 'فوري') {
+      const deductionDate = item.startDeductionDate || item.date
+      return deductionDate >= payrollStartDate && deductionDate <= payrollEndDate
+        ? total + item.amount
+        : total
+    }
+    const start = new Date(`${item.startDeductionDate || item.date}T00:00:00`)
+    let installments = 0
+    if (Number.isNaN(start.getTime())) return total
+    for (let index = 0; index < (item.installmentCount || 0); index += 1) {
+      const deductionDate = new Date(start)
+      deductionDate.setMonth(deductionDate.getMonth() + index)
+      const dateKey = toLocalDateKey(deductionDate)
+      if (dateKey >= payrollStartDate && dateKey <= payrollEndDate) {
+        installments += index === (item.installmentCount || 0) - 1
+          ? item.amount - item.installmentAmount * ((item.installmentCount || 1) - 1)
+          : item.installmentAmount
+      }
+    }
+    return total + installments
+  }, 0)
   const getPayrollDue = (employee: Employee) =>
     getEmployeeDue(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) +
     getAdjustmentTotals(employee).extra
   const getPayrollNet = (employee: Employee) =>
-    getEmployeeNet(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) +
+    getEmployeeDue(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) -
+    (Number.isFinite(employee.deductions) ? employee.deductions : 0) +
     getAdjustmentTotals(employee).extra -
     getAdjustmentTotals(employee).deduction -
     getAdvanceTotal(employee)
@@ -843,10 +863,28 @@ function App() {
                 const amount = Number(form.get('amount'))
                 const date = String(form.get('date'))
                 const notes = String(form.get('notes') || '').trim()
+                const deductionType = String(form.get('deductionType')) as 'فوري' | 'دفعات'
+                const installmentCount = Number(form.get('installmentCount') || 1)
+                const startDeductionDate = String(form.get('startDeductionDate') || date)
                 if (!employee || !Number.isFinite(amount) || amount <= 0 || !date) return
+                if (deductionType === 'دفعات' && (!Number.isFinite(installmentCount) || installmentCount < 2)) return
+                const safeInstallmentCount = deductionType === 'دفعات' ? Math.floor(installmentCount) : 1
+                const installmentAmount = deductionType === 'دفعات'
+                  ? Math.floor((amount / safeInstallmentCount) * 100) / 100
+                  : amount
                 setAdvances((current) => [
                   ...current,
-                  { id: Date.now(), employeeId: employee.id, amount, date, notes },
+                  {
+                    id: Date.now(),
+                    employeeId: employee.id,
+                    amount,
+                    date,
+                    notes,
+                    deductionType,
+                    installmentCount: safeInstallmentCount,
+                    installmentAmount,
+                    startDeductionDate: deductionType === 'فوري' ? date : startDeductionDate,
+                  },
                 ])
                 event.currentTarget.reset()
               }}
@@ -865,6 +903,14 @@ function App() {
                 </label>
                 <label>مبلغ السلفة<input name="amount" type="number" min="1" required placeholder="1000" /></label>
                 <label>تاريخ السلفة<input name="date" type="date" required /></label>
+                <label>طريقة الخصم
+                  <select name="deductionType" required defaultValue="فوري">
+                    <option>فوري</option>
+                    <option>دفعات</option>
+                  </select>
+                </label>
+                <label>عدد الدفعات<input name="installmentCount" type="number" min="2" max="60" defaultValue="2" /></label>
+                <label>تاريخ بدء الخصم<input name="startDeductionDate" type="date" /></label>
                 <label>ملاحظات<input name="notes" placeholder="اختياري" /></label>
                 <button type="submit" className="primary-button adjustment-submit">حفظ السلفة</button>
               </div>
@@ -877,7 +923,7 @@ function App() {
               </div>
               <div className="adjustment-table-scroll">
                 <table className="adjustment-table">
-                  <thead><tr><th>الموظف</th><th>التاريخ</th><th>المبلغ</th><th>الملاحظات</th><th /></tr></thead>
+                  <thead><tr><th>الموظف</th><th>التاريخ</th><th>المبلغ</th><th>طريقة الخصم</th><th>المتبقي</th><th>الملاحظات</th><th /></tr></thead>
                   <tbody>
                     {advances.map((item) => {
                       const employee = employees.find((person) => person.id === item.employeeId)
@@ -886,12 +932,14 @@ function App() {
                           <td>{employee?.name || 'موظف محذوف'}</td>
                           <td>{item.date}</td>
                           <td><strong>{formatNumber(item.amount)} ج.م</strong></td>
+                          <td>{item.deductionType === 'دفعات' ? `${item.installmentCount} دفعات × ${formatNumber(item.installmentAmount)} ج.م` : 'خصم فوري'}</td>
+                          <td>{formatNumber(item.deductionType === 'دفعات' ? item.amount - (item.installmentCount || 0) * (item.installmentAmount || 0) : 0)} ج.م</td>
                           <td>{item.notes || '—'}</td>
                           <td><button type="button" className="remove-adjustment-button" title="حذف السلفة" onClick={() => setAdvances((current) => current.filter((record) => record.id !== item.id))}>×</button></td>
                         </tr>
                       )
                     })}
-                    {advances.length === 0 && <tr><td colSpan={5} className="empty-state">لا توجد سلف مسجلة</td></tr>}
+                    {advances.length === 0 && <tr><td colSpan={7} className="empty-state">لا توجد سلف مسجلة</td></tr>}
                   </tbody>
                 </table>
               </div>
