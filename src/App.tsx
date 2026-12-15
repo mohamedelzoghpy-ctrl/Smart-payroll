@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import * as XLSX from '@e965/xlsx'
 import './App.css'
 
 type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'payroll' | 'settings'
@@ -199,21 +200,35 @@ function App() {
         ...dates.map((date) => attendanceRecords[`${employee.id}-${toLocalDateKey(date)}`] ? 'حضور' : 'غائب'),
       ]),
     ]
-    downloadExcelFile(`attendance-${attendanceBranch}-${attendanceStartDate}-${attendanceEndDate}.csv`, rows)
+    const worksheet = XLSX.utils.aoa_to_sheet(rows)
+    worksheet['!cols'] = rows[0].map((_, columnIndex) => ({
+      wch: columnIndex < 5 ? 18 : 14,
+    }))
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'الحضور')
+    XLSX.writeFile(workbook, `attendance-${attendanceBranch}-${attendanceStartDate}-${attendanceEndDate}.xlsx`)
   }
 
   const importAttendance = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
-    const text = await file.text()
-    const lines = text.replace(/^\ufeff/, '').split(/\r?\n/).filter((line) => line.trim())
+    let matrix: (string | number)[][] = []
+    if (/\.xlsx?$/i.test(file.name)) {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
+      const worksheet = workbook.Sheets[workbook.SheetNames[0]]
+      matrix = XLSX.utils.sheet_to_json<(string | number)[]>(worksheet, { header: 1, raw: false })
+    } else {
+      const text = await file.text()
+      matrix = text.replace(/^\ufeff/, '').split(/\r?\n/).filter((line) => line.trim()).map(parseCsvLine)
+    }
+    const lines = matrix.map((row) => row.map((value) => String(value ?? '').trim()))
     if (lines.length < 2) {
       setAttendanceImportMessage('لا توجد بيانات حضور في الملف.')
       event.target.value = ''
       return
     }
 
-    const header = parseCsvLine(lines[0])
+    const header = lines[0]
     const codeIndex = header.findIndex((value) => value.includes('كود الموظف'))
     const nameIndex = header.findIndex((value) => value.includes('اسم الموظف'))
     const branchIndex = header.findIndex((value) => value.includes('اسم الفرع'))
@@ -225,7 +240,7 @@ function App() {
       return
     }
 
-    const firstValues = parseCsvLine(lines[1])
+    const firstValues = lines[1]
     const importedBranch = firstValues[branchIndex]?.trim()
     const importedStart = firstValues[startIndex]?.trim()
     const importedEnd = firstValues[endIndex]?.trim()
@@ -235,8 +250,7 @@ function App() {
 
     const dateColumns = header.slice(5)
     const nextRecords: Record<string, boolean> = {}
-    lines.slice(1).forEach((line) => {
-      const values = parseCsvLine(line)
+    lines.slice(1).forEach((values) => {
       const code = values[codeIndex]?.trim()
       if (!code) return
       const employee = employees.find((item) => String(item.id) === code)
@@ -491,10 +505,10 @@ function App() {
                 />
               </div>
               <div className="attendance-actions">
-                <button type="button" className="secondary-button" onClick={exportAttendance}>↓ تصدير البيان Excel</button>
+                <button type="button" className="secondary-button" onClick={exportAttendance}>↓ تصدير بيان Excel</button>
                 <label className="secondary-button import-button">
                   ↑ إعادة رفع البيان
-                  <input type="file" accept=".csv,text/csv" onChange={importAttendance} />
+                  <input type="file" accept=".xlsx,.xls,.csv" onChange={importAttendance} />
                 </label>
               </div>
             </div>
