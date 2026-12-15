@@ -653,7 +653,7 @@ function App() {
                     <option>خصم</option>
                   </select>
                 </label>
-                <label>التاريخ<input name="date" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
+                <label>التاريخ<input name="date" type="date" required /></label>
                 <label>الوحدة
                   <select name="unit" required>
                     <option>ساعة</option>
