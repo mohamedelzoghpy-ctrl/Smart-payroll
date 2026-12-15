@@ -104,15 +104,21 @@
 }
 .print-preview-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; background:rgba(24,24,45,.48); padding:24px; }.print-preview { width:min(900px,96vw); max-height:92vh; overflow:auto; border-radius:14px; background:#fff; box-shadow:0 20px 60px rgba(24,24,45,.22); }.print-preview-toolbar { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid #edf0f5; background:#fff; }.print-preview-toolbar h2 { margin:0; font-size:16px; }.print-preview-toolbar>div { display:flex; gap:8px; }.print-preview-report { direction:rtl; padding:24px; }.print-preview-report h1,.print-preview-report h2,.print-preview-report p { text-align:center; }.print-preview-report h1 { margin:0 0 8px; font-size:20px; }.print-preview-report h2 { margin:0 0 8px; }.print-preview-report p { color:#777d8d; }.print-preview-report table { width:100%; border-collapse:collapse; margin-top:18px; direction:rtl; }.print-preview-report th,.print-preview-report td { border:1px solid #cfd3dc; padding:10px; text-align:center; }.print-preview-report th { background:#f5f6fa; }
 @media print {
+  @page { size:A4 landscape; margin:8mm; }
   body * { visibility:hidden !important; }
   .print-preview-backdrop,.print-preview-backdrop * { visibility:visible !important; }
   .print-preview-backdrop { position:absolute; inset:0; display:block; background:#fff; padding:0; }
   .print-preview { width:100%; max-height:none; overflow:visible; border:0; box-shadow:none; }
   .print-preview-toolbar { display:none !important; }
-  .print-preview-report { padding:12mm; }
-  .print-preview-report table { font-size:12px; }
+    .print-preview-report { padding:6mm 8mm; }
+    .print-preview-report h1 { font-size:22px; }
+    .print-preview-report h2 { font-size:18px; }
+    .print-preview-report p { font-size:13px; }
+    .print-preview-report table { font-size:15px; }
+    .print-preview-report th { font-size:15px; font-weight:800; }
+    .print-preview-report td { font-size:15px; font-weight:600; padding:8px 5px; }
 }
-  .payroll-print-button { height:40px; }.payroll-print-report section { margin-top:18px; break-inside:avoid; }.payroll-print-report h3 { margin:12px 0 8px; text-align:right; }.payroll-print-report table { font-size:11px; }.payroll-print-report th,.payroll-print-report td { padding:7px 5px; }
+  .payroll-print-button { height:40px; }.payroll-print-report section { margin-top:18px; break-inside:avoid; }.payroll-print-report h3 { margin:12px 0 8px; text-align:right; font-size:16px; }.payroll-print-report table { font-size:13px; }.payroll-print-report th,.payroll-print-report td { padding:8px 5px; }
   .payroll-table .table-header,.payroll-table .table-row.full { grid-template-columns:1.5fr repeat(7,minmax(75px,.65fr)) 1.2fr; direction:rtl; }
 .adjustment-form-card { margin-bottom:16px; }.adjustment-form-grid { display:grid; grid-template-columns:1.6fr 1fr 1fr 1fr 1fr auto; align-items:end; gap:10px; padding:18px; }.adjustment-form-grid label { display:grid; gap:6px; color:#73798a; font-size:11px; }.adjustment-form-grid select,.adjustment-form-grid input { width:100%; height:40px; border:1px solid #e4e6ed; border-radius:8px; background:#fff; padding:0 10px; outline:0; }.adjustment-submit { height:40px; }.adjustment-table-card { overflow:hidden; }.adjustment-table-header { height:68px; display:flex; align-items:center; justify-content:space-between; padding:0 18px; border-bottom:1px solid #edf0f5; }.adjustment-table-header h2 { margin:0 0 4px; font-size:15px; }.adjustment-table-header p { margin:0; color:#9da2af; font-size:10px; }.adjustment-table-scroll { overflow:auto; }.adjustment-table { width:100%; border-collapse:collapse; }.adjustment-table th { height:48px; background:#fafbfc; color:#969baa; font-size:10px; }.adjustment-table td { height:62px; border-top:1px solid #f2f3f6; text-align:center; color:#666b7a; font-size:11px; }.remove-adjustment-button { width:28px; height:28px; border:0; border-radius:7px; background:#ffeaea; color:#d75f5f; }
 .work-time-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }.work-time-settings label { display:grid; gap:6px; color:#73798a; font-size:12px; }
