@@ -1,8 +1,41 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from '@e965/xlsx'
+import { apiRequest } from './api'
 import './App.css'
 
-type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'advances' | 'payroll' | 'settings'
+type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'advances' | 'payroll' | 'archives' | 'audit' | 'settings'
+
+type PayrollAppProps = {
+  username: string
+  displayName: string
+  onDisplayNameChange: (displayName: string) => void
+  onLogout: () => void
+  initialState: Record<string, unknown>
+}
+
+type AuditEntry = {
+  id: number
+  occurredAt: string
+  actor: string
+  actionLabel: string
+  category: string
+  summary: string
+  beforeValue: unknown
+  afterValue: unknown
+}
+
+type BackupFile = {
+  name: string
+  createdAt: string
+  size: number
+}
+
+type BackupPreview = BackupFile & {
+  updatedAt: string
+  employeeCount: number
+  branchCount: number
+  archiveCount: number
+}
 
 type Employee = {
   id: number
@@ -44,10 +77,38 @@ type EmployeeAdvance = {
 type PayrollEmployeeStatus = {
   employeeId: number
   periodKey: string
-  status: 'مستحق للصرف' | 'مصروف' | 'معلق'
+  status: 'مستحق للصرف' | 'مصروف' | 'مصروف جزئي' | 'معلق'
   paidAmount: number
   paidDate: string
   reason: string
+  carriedBalanceSettled?: boolean
+}
+
+type PayrollArchiveRow = {
+  employeeId: number
+  name: string
+  branch: string
+  salary: number
+  workDays: number
+  due: number
+  extra: number
+  advance: number
+  deduction: number
+  net: number
+  paymentStatus: PayrollEmployeeStatus['status']
+  paidAmount: number
+  remaining: number
+  carriedBalance?: number
+  notes: string
+}
+
+type PayrollArchive = {
+  startDate: string
+  endDate: string
+  branch: string
+  closedAt: string
+  totalNet: number
+  rows: PayrollArchiveRow[]
 }
 
 type CarriedPayrollBalance = {
@@ -65,6 +126,35 @@ const employeesSeed: Employee[] = [
   { id: 5, name: 'يوسف إبراهيم', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, workDays: 26, extra: 250, advances: 250, deductions: 180, status: 'نشط', initials: 'يإ', notes: '' },
 ]
 
+let appStateSaveQueue: Promise<unknown> = Promise.resolve()
+
+function saveAppState(state: Record<string, unknown>) {
+  const save = appStateSaveQueue.catch(() => undefined).then(() => apiRequest('/api/state', {
+    method: 'PUT',
+    body: JSON.stringify({ state }),
+  }))
+  appStateSaveQueue = save
+  return save
+}
+
+function getStoredState<T>(
+  state: Record<string, unknown>,
+  key: string,
+  fallback: T,
+  isExpectedType: (value: unknown) => value is T,
+) {
+  const value = state[key]
+  return isExpectedType(value) ? value : fallback
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
 const navItems: { id: Page; label: string; icon: string }[] = [
   { id: 'overview', label: 'نظرة عامة', icon: '▦' },
   { id: 'employees', label: 'الموظفون', icon: '♙' },
@@ -72,11 +162,33 @@ const navItems: { id: Page; label: string; icon: string }[] = [
   { id: 'leaves', label: 'الإضافي والخصومات', icon: '±' },
   { id: 'advances', label: 'السلف', icon: '¤' },
   { id: 'payroll', label: 'المرتبات', icon: '₪' },
+  { id: 'archives', label: 'أرشيف الفترات', icon: '▤' },
+  { id: 'audit', label: 'سجل التدقيق', icon: '◉' },
   { id: 'settings', label: 'الإعدادات', icon: '⚙' },
 ]
 
+const auditCategoryLabels: Record<string, string> = {
+  employees: 'الموظفون',
+  settings: 'الإعدادات',
+  attendance: 'الحضور والانصراف',
+  adjustments: 'الإضافي والخصومات',
+  advances: 'السلف',
+  payroll: 'أرشيف المرتبات',
+  payments: 'الصرف والأرصدة المرحلة',
+  security: 'الدخول والأمان',
+  backups: 'النسخ الاحتياطية',
+}
+
 function formatNumber(value: number) {
   return new Intl.NumberFormat('ar-EG').format(value)
+}
+
+function normalizeNumerals(value: string) {
+  return value
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/٫/g, '.')
+    .replace(/٬/g, '')
 }
 
 function getDateRange(startDate: string, endDate: string) {
@@ -97,6 +209,27 @@ function toLocalDateKey(date: Date) {
   return `${year}-${month}-${day}`
 }
 
+function getCurrentMonthRange() {
+  const today = new Date()
+  return {
+    startDate: toLocalDateKey(new Date(today.getFullYear(), today.getMonth(), 1)),
+    endDate: toLocalDateKey(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
+  }
+}
+
+function formatPeriodLabel(startDate: string, endDate: string) {
+  const start = new Date(`${startDate}T00:00:00`)
+  const end = new Date(`${endDate}T00:00:00`)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+    return 'فترة غير محددة'
+  }
+  if (start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth()) {
+    return `شهر ${new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric' }).format(end)}`
+  }
+  const dateFormatter = new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' })
+  return `من ${dateFormatter.format(start)} إلى ${dateFormatter.format(end)}`
+}
+
 function getEmployeeDue(employee: Employee, workDaysOverride?: number, periodDays = 26) {
   const workDays = workDaysOverride ?? (Number.isFinite(employee.workDays) ? employee.workDays : 26)
   const safePeriodDays = Math.max(periodDays, 1)
@@ -109,21 +242,42 @@ function calculateAdjustmentAmount(employee: Employee, unit: 'يوم' | 'ساع�
   return Math.round((unit === 'يوم' ? dailyRate : hourlyRate) * quantity)
 }
 
-function App() {
+export function PayrollApp({ username, displayName, onDisplayNameChange, onLogout, initialState }: PayrollAppProps) {
   const [page, setPage] = useState<Page>('overview')
+  const [managerName, setManagerName] = useState(displayName)
+  const [managerNameError, setManagerNameError] = useState('')
+  const [managerNameSaved, setManagerNameSaved] = useState(false)
+  const [managerNameBusy, setManagerNameBusy] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordSaved, setPasswordSaved] = useState(false)
+  const [passwordBusy, setPasswordBusy] = useState(false)
+  const [showClosePreview, setShowClosePreview] = useState(false)
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([])
+  const [auditError, setAuditError] = useState('')
+  const [auditRefresh, setAuditRefresh] = useState(0)
+  const [backupFiles, setBackupFiles] = useState<BackupFile[]>([])
+  const [backupError, setBackupError] = useState('')
+  const [backupMessage, setBackupMessage] = useState('')
+  const [backupBusy, setBackupBusy] = useState(false)
+  const [backupPreview, setBackupPreview] = useState<BackupPreview | null>(null)
+  const [backupPreviewBusy, setBackupPreviewBusy] = useState('')
+  const [backupRestoreBusy, setBackupRestoreBusy] = useState(false)
+  const [backupRestoreError, setBackupRestoreError] = useState('')
+  const [storageError, setStorageError] = useState('')
+  const [saveRetry, setSaveRetry] = useState(0)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     localStorage.getItem('smartPayrollSidebarCollapsed') === 'true',
   )
-  const [employees, setEmployees] = useState<Employee[]>(() => {
-    try {
-      const saved = localStorage.getItem('smartPayrollEmployees')
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed)) return parsed as Employee[]
-      }
-    } catch {}
-    return employeesSeed
+  const [todayInfo] = useState(() => {
+    const today = new Date()
+    return { key: toLocalDateKey(today), label: today.toLocaleDateString('ar-EG') }
   })
+  const [employees, setEmployees] = useState<Employee[]>(() =>
+    getStoredState(initialState, 'smartPayrollEmployees', employeesSeed, (value): value is Employee[] => Array.isArray(value)),
+  )
   const [search, setSearch] = useState('')
   const [employeeNameSearch, setEmployeeNameSearch] = useState('')
   const [employeeBranchFilter, setEmployeeBranchFilter] = useState('الكل')
@@ -131,135 +285,238 @@ function App() {
   const [showPrintPreview, setShowPrintPreview] = useState(false)
   const [showPayrollPrintPreview, setShowPayrollPrintPreview] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
-  const [companyName, setCompanyName] = useState(() => localStorage.getItem('smartPayrollCompanyName') || 'Smart Payroll')
+  const [employeeFormError, setEmployeeFormError] = useState('')
+  const [companyName, setCompanyName] = useState(() =>
+    getStoredState(initialState, 'smartPayrollCompanyName', '', (value): value is string => typeof value === 'string'),
+  )
   const [branches, setBranches] = useState(() => {
-    const savedBranches = localStorage.getItem('smartPayrollBranches')
-    if (!savedBranches) return ['الفرع الرئيسي', 'فرع القاهرة', 'فرع الجيزة', 'فرع الإسكندرية']
-    try {
-      const parsed = JSON.parse(savedBranches)
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed as string[] : ['الفرع الرئيسي']
-    } catch {
-      return ['الفرع الرئيسي']
-    }
+    const storedBranches = getStoredState(initialState, 'smartPayrollBranches', [], isStringArray)
+    return storedBranches.length > 0 ? storedBranches : ['الفرع الرئيسي', 'فرع القاهرة', 'فرع الجيزة', 'فرع الإسكندرية']
   })
+  const branchInputToFocus = useRef<number | null>(null)
   const [settingsSaved, setSettingsSaved] = useState(false)
+  const [settingsError, setSettingsError] = useState('')
   const [adjustmentEmployeeName, setAdjustmentEmployeeName] = useState('')
   const [adjustmentUnit, setAdjustmentUnit] = useState<'يوم' | 'ساعة'>('ساعة')
   const [adjustmentQuantity, setAdjustmentQuantity] = useState('')
   const [workHoursPerDay, setWorkHoursPerDay] = useState(() =>
-    Number(localStorage.getItem('smartPayrollWorkHoursPerDay')) || 8,
+    Number(initialState.smartPayrollWorkHoursPerDay) || 8,
   )
   const [workDaysPerMonth, setWorkDaysPerMonth] = useState(() =>
-    Number(localStorage.getItem('smartPayrollWorkDaysPerMonth')) || 26,
+    Number(initialState.smartPayrollWorkDaysPerMonth) || 26,
   )
   const [importMessage, setImportMessage] = useState('')
   const [selectedPayrollBranch, setSelectedPayrollBranch] = useState('الكل')
-  const [payrollStartDate, setPayrollStartDate] = useState('2026-12-01')
-  const [payrollEndDate, setPayrollEndDate] = useState('2026-12-31')
-  const [payrollArchives, setPayrollArchives] = useState<Record<string, unknown>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('smartPayrollArchives') || '{}')
-    } catch {
-      return {}
-    }
-  })
+  const [payrollDateRange, setPayrollDateRange] = useState(getCurrentMonthRange)
+  const payrollStartDate = payrollDateRange.startDate
+  const payrollEndDate = payrollDateRange.endDate
+  const setPayrollStartDate = (startDate: string) =>
+    setPayrollDateRange((current) => ({ ...current, startDate }))
+  const setPayrollEndDate = (endDate: string) =>
+    setPayrollDateRange((current) => ({ ...current, endDate }))
+  const [payrollArchives, setPayrollArchives] = useState<Record<string, PayrollArchive>>(() =>
+    getStoredState(initialState, 'smartPayrollArchives', {}, isObjectRecord) as Record<string, PayrollArchive>,
+  )
+  const [archiveSearch, setArchiveSearch] = useState('')
+  const [archiveBranchFilter, setArchiveBranchFilter] = useState('الكل')
+  const [selectedArchiveKey, setSelectedArchiveKey] = useState<string | null>(null)
   const [payrollPeriodStatus, setPayrollPeriodStatus] = useState('')
-  const [payrollEmployeeStatuses, setPayrollEmployeeStatuses] = useState<PayrollEmployeeStatus[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('smartPayrollEmployeeStatuses') || '[]')
-    } catch {
-      return []
-    }
-  })
-  const [carriedBalances, setCarriedBalances] = useState<CarriedPayrollBalance[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('smartPayrollCarriedBalances') || '[]')
-    } catch {
-      return []
-    }
-  })
+  const [payrollEmployeeStatuses, setPayrollEmployeeStatuses] = useState<PayrollEmployeeStatus[]>(() =>
+    getStoredState(initialState, 'smartPayrollEmployeeStatuses', [], (value): value is PayrollEmployeeStatus[] => Array.isArray(value)),
+  )
+  const [carriedBalances, setCarriedBalances] = useState<CarriedPayrollBalance[]>(() =>
+    getStoredState(initialState, 'smartPayrollCarriedBalances', [], (value): value is CarriedPayrollBalance[] => Array.isArray(value)),
+  )
   const [attendanceBranch, setAttendanceBranch] = useState(branches[0] || 'الفرع الرئيسي')
-  const [attendanceStartDate, setAttendanceStartDate] = useState('2026-12-01')
-  const [attendanceEndDate, setAttendanceEndDate] = useState('2026-12-31')
-  const [attendanceRecords, setAttendanceRecords] = useState<Record<string, boolean>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('smartPayrollAttendance') || '{}') as Record<string, boolean>
-    } catch {
-      return {}
-    }
-  })
+  const [attendanceRecords, setAttendanceRecords] = useState<Record<string, boolean>>(() =>
+    getStoredState(initialState, 'smartPayrollAttendance', {}, isObjectRecord) as Record<string, boolean>,
+  )
   const [attendanceImportMessage, setAttendanceImportMessage] = useState('')
   const [attendanceSaveMessage, setAttendanceSaveMessage] = useState('')
-  const [adjustments, setAdjustments] = useState<PayrollAdjustment[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('smartPayrollAdjustments') || '[]') as PayrollAdjustment[]
-    } catch {
-      return []
-    }
-  })
-  const [advances, setAdvances] = useState<EmployeeAdvance[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('smartPayrollAdvances') || '[]') as EmployeeAdvance[]
-    } catch {
-      return []
-    }
-  })
+  const [attendanceSaveError, setAttendanceSaveError] = useState(false)
+  const [adjustments, setAdjustments] = useState<PayrollAdjustment[]>(() =>
+    getStoredState(initialState, 'smartPayrollAdjustments', [], (value): value is PayrollAdjustment[] => Array.isArray(value)),
+  )
+  const [advances, setAdvances] = useState<EmployeeAdvance[]>(() =>
+    getStoredState(initialState, 'smartPayrollAdvances', [], (value): value is EmployeeAdvance[] => Array.isArray(value)),
+  )
+
+  const persistedAppState = useMemo(() => ({
+    smartPayrollEmployees: employees,
+    smartPayrollBranches: branches,
+    smartPayrollCompanyName: companyName,
+    smartPayrollWorkHoursPerDay: workHoursPerDay,
+    smartPayrollWorkDaysPerMonth: workDaysPerMonth,
+    smartPayrollAttendance: attendanceRecords,
+    smartPayrollAdjustments: adjustments,
+    smartPayrollAdvances: advances,
+    smartPayrollArchives: payrollArchives,
+    smartPayrollEmployeeStatuses: payrollEmployeeStatuses,
+    smartPayrollCarriedBalances: carriedBalances,
+  }), [
+    employees,
+    branches,
+    companyName,
+    workHoursPerDay,
+    workDaysPerMonth,
+    attendanceRecords,
+    adjustments,
+    advances,
+    payrollArchives,
+    payrollEmployeeStatuses,
+    carriedBalances,
+  ])
 
   useEffect(() => {
-    localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
-  }, [attendanceRecords])
+    let active = true
+    const timer = window.setTimeout(() => {
+      const save = saveAppState(persistedAppState)
+      void save.then(() => {
+        if (active) setStorageError('')
+      }).catch((error: unknown) => {
+        if (!active) return
+        setStorageError(error instanceof Error ? error.message : 'تعذر حفظ البيانات محليًا.')
+      })
+    }, 250)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [persistedAppState, saveRetry])
+
+  useEffect(() => {
+    if (page !== 'audit') return
+    let active = true
+    void apiRequest<{ events: AuditEntry[] }>('/api/audit?limit=200')
+      .then(({ events }) => {
+        if (active) {
+          setAuditEntries(events)
+          setAuditError('')
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setAuditError(error instanceof Error ? error.message : 'تعذر تحميل سجل التدقيق.')
+      })
+    return () => { active = false }
+  }, [page, auditRefresh])
+
+  useEffect(() => {
+    if (page !== 'settings') return
+    let active = true
+    void apiRequest<{ backups: BackupFile[] }>('/api/backups')
+      .then(({ backups }) => {
+        if (active) {
+          setBackupFiles(backups)
+          setBackupError('')
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setBackupError(error instanceof Error ? error.message : 'تعذر تحميل النسخ الاحتياطية.')
+      })
+    return () => { active = false }
+  }, [page])
+
+  const createBackup = async () => {
+    setBackupBusy(true)
+    setBackupMessage('')
+    try {
+      const result = await apiRequest<{ backups: BackupFile[] }>('/api/backups', { method: 'POST' })
+      setBackupFiles(result.backups)
+      setBackupError('')
+      setBackupMessage('تم إنشاء النسخة الاحتياطية بنجاح.')
+      setAuditRefresh((current) => current + 1)
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : 'تعذر إنشاء النسخة الاحتياطية.')
+    } finally {
+      setBackupBusy(false)
+    }
+  }
+
+  const previewBackup = async (name: string) => {
+    setBackupPreviewBusy(name)
+    setBackupRestoreError('')
+    try {
+      const preview = await apiRequest<BackupPreview>(
+        `/api/backups/preview?name=${encodeURIComponent(name)}`,
+      )
+      setBackupPreview(preview)
+    } catch (error) {
+      setBackupRestoreError(error instanceof Error ? error.message : 'تعذر معاينة النسخة الاحتياطية.')
+    } finally {
+      setBackupPreviewBusy('')
+    }
+  }
+
+  const restoreBackup = async () => {
+    if (!backupPreview) return
+    setBackupRestoreBusy(true)
+    setBackupRestoreError('')
+    try {
+      await saveAppState(persistedAppState)
+      await apiRequest('/api/backups/restore', {
+        method: 'POST',
+        body: JSON.stringify({ name: backupPreview.name }),
+      })
+      window.location.reload()
+    } catch (error) {
+      setBackupRestoreError(error instanceof Error ? error.message : 'تعذر استعادة النسخة الاحتياطية.')
+    } finally {
+      setBackupRestoreBusy(false)
+    }
+  }
+
+  const saveManagerName = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setManagerNameBusy(true)
+    setManagerNameError('')
+    setManagerNameSaved(false)
+    try {
+      const result = await apiRequest<{ displayName: string }>('/api/account', {
+        method: 'PUT',
+        body: JSON.stringify({ displayName: managerName }),
+      })
+      setManagerName(result.displayName)
+      onDisplayNameChange(result.displayName)
+      setManagerNameSaved(true)
+    } catch (requestError) {
+      setManagerNameError(requestError instanceof Error ? requestError.message : 'تعذر حفظ اسم مدير النظام.')
+    } finally {
+      setManagerNameBusy(false)
+    }
+  }
+
+  const changePassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setPasswordBusy(true)
+    setPasswordError('')
+    setPasswordSaved(false)
+    try {
+      await apiRequest<{ changed: boolean }>('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+      })
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setPasswordSaved(true)
+    } catch (requestError) {
+      setPasswordError(requestError instanceof Error ? requestError.message : 'تعذر تغيير كلمة المرور.')
+    } finally {
+      setPasswordBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    const branchIndex = branchInputToFocus.current
+    if (branchIndex === null) return
+    const input = document.getElementById(`branch-name-${branchIndex}`)
+    input?.focus()
+    branchInputToFocus.current = null
+  }, [branches.length])
 
   useEffect(() => {
     localStorage.setItem('smartPayrollSidebarCollapsed', String(sidebarCollapsed))
   }, [sidebarCollapsed])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollAttendanceFilters', JSON.stringify({
-      branch: attendanceBranch,
-      startDate: attendanceStartDate,
-      endDate: attendanceEndDate,
-    }))
-  }, [attendanceBranch, attendanceStartDate, attendanceEndDate])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollAdjustments', JSON.stringify(adjustments))
-  }, [adjustments])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollAdvances', JSON.stringify(advances))
-  }, [advances])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollCompanyName', companyName)
-  }, [companyName])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollBranches', JSON.stringify(branches))
-  }, [branches])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollEmployees', JSON.stringify(employees))
-  }, [employees])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollWorkHoursPerDay', String(workHoursPerDay))
-  }, [workHoursPerDay])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollWorkDaysPerMonth', String(workDaysPerMonth))
-  }, [workDaysPerMonth])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollArchives', JSON.stringify(payrollArchives))
-  }, [payrollArchives])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollEmployeeStatuses', JSON.stringify(payrollEmployeeStatuses))
-  }, [payrollEmployeeStatuses])
-
-  useEffect(() => {
-    localStorage.setItem('smartPayrollCarriedBalances', JSON.stringify(carriedBalances))
-  }, [carriedBalances])
 
   const filteredEmployees = useMemo(
     () => employees.filter((employee) => {
@@ -271,6 +528,35 @@ function App() {
     }),
     [employees, employeeNameSearch, employeeBranchFilter],
   )
+  const archivedPeriods = Object.entries(payrollArchives)
+    .filter(([, archive]) => Boolean(archive && Array.isArray(archive.rows)))
+    .map(([periodKey, archive]) => {
+      const fullyPaidCount = archive.rows.filter((row) => row.paymentStatus === 'مصروف').length
+      const partiallyPaidCount = archive.rows.filter((row) => row.paymentStatus === 'مصروف جزئي').length
+      return {
+        periodKey,
+        archive,
+        fullyPaidCount,
+        partiallyPaidCount,
+        unpaidCount: archive.rows.length - fullyPaidCount - partiallyPaidCount,
+        carriedForward: archive.rows.reduce((total, row) => total + (Number(row.remaining) || 0), 0),
+      }
+    })
+    .sort((left, right) =>
+      right.archive.endDate.localeCompare(left.archive.endDate) ||
+      right.archive.closedAt.localeCompare(left.archive.closedAt),
+    )
+  const archiveBranches = [...new Set(archivedPeriods.map(({ archive }) => archive.branch).filter((branch) => branch !== 'الكل'))]
+    .sort((a, b) => a.localeCompare(b, 'ar'))
+  const filteredArchivedPeriods = archivedPeriods.filter(({ archive, periodKey }) => {
+    const searchTerm = archiveSearch.trim().toLowerCase()
+    const matchesSearch = !searchTerm ||
+      `${archive.startDate} ${archive.endDate} ${archive.branch} ${periodKey}`.toLowerCase().includes(searchTerm)
+    return matchesSearch && (archiveBranchFilter === 'الكل' || archive.branch === archiveBranchFilter)
+  })
+  const selectedArchive = selectedArchiveKey ? payrollArchives[selectedArchiveKey] : undefined
+  const hasCompanyName = Boolean(companyName.trim())
+  const companyPrintName = companyName.trim() || 'اسم الشركة غير محدد'
 
   const payrollPeriodDates = getDateRange(payrollStartDate, payrollEndDate)
   const getPayrollWorkDays = (employee: Employee) => {
@@ -328,26 +614,179 @@ function App() {
   const getPayrollDue = (employee: Employee) =>
     getEmployeeDue(employee, getPayrollWorkDays(employee), workDaysPerMonth) +
     getAdjustmentTotals(employee).extra
-  const getPayrollNet = (employee: Employee) => {
+  const getCarriedBalance = (employeeId: number) =>
+    carriedBalances
+      .filter((item) => item.employeeId === employeeId)
+      .reduce((sum, item) => sum + item.amount, 0)
+  const currentPeriodKey = `${payrollStartDate}_${payrollEndDate}_${selectedPayrollBranch}`
+  const currentPeriodArchive = payrollArchives[currentPeriodKey]
+  const isPayrollPeriodClosed = Boolean(currentPeriodArchive)
+  const getPayrollArchiveRow = (employeeId: number) =>
+    currentPeriodArchive?.rows.find((row) => row.employeeId === employeeId)
+  const calculatePayrollNet = (employee: Employee) => {
     const baseDue = getEmployeeDue(employee, getPayrollWorkDays(employee), workDaysPerMonth)
     const totals = getAdjustmentTotals(employee)
     return baseDue + totals.extra - totals.deduction - getAdvanceTotal(employee) + getCarriedBalance(employee.id)
+  }
+  const getPayrollNet = (employee: Employee) => {
+    const archivedNet = isPayrollPeriodClosed ? getPayrollArchiveRow(employee.id)?.net : undefined
+    return archivedNet ?? calculatePayrollNet(employee)
+  }
+  const getPayrollEmployeeCarriedBalance = (employee: Employee) => {
+    if (!isPayrollPeriodClosed) return getCarriedBalance(employee.id)
+    const archivedRow = getPayrollArchiveRow(employee.id)
+    if (archivedRow?.carriedBalance !== undefined) return archivedRow.carriedBalance
+    if (
+      archivedRow &&
+      [archivedRow.net, archivedRow.due, archivedRow.advance, archivedRow.deduction].every(Number.isFinite)
+    ) {
+      return archivedRow.net - archivedRow.due + archivedRow.advance + archivedRow.deduction
+    }
+    return getCarriedBalance(employee.id)
   }
 
   const payrollStatsEmployees = selectedPayrollBranch === 'الكل'
     ? employees
     : employees.filter((employee) => employee.branch === selectedPayrollBranch)
   const netPayroll = payrollStatsEmployees.reduce((total, employee) => total + getPayrollNet(employee), 0)
-  const currentPeriodKey = `${payrollStartDate}_${payrollEndDate}_${selectedPayrollBranch}`
-  const isPayrollPeriodClosed = Boolean(payrollArchives[currentPeriodKey])
+  const overviewNetPayroll = employees.reduce((total, employee) => {
+    const archive = payrollArchives[`${payrollStartDate}_${payrollEndDate}_الكل`] ??
+      payrollArchives[`${payrollStartDate}_${payrollEndDate}_${employee.branch}`]
+    const archivedNet = archive?.rows.find((row) => row.employeeId === employee.id)?.net
+    return total + (archivedNet ?? calculatePayrollNet(employee))
+  }, 0)
+  const archiveTotalsByPeriod = new Map<string, { month: string; companyTotal?: number; branchTotal: number }>()
+  Object.values(payrollArchives).forEach((archive) => {
+    if (!archive.endDate || !Number.isFinite(archive.totalNet)) return
+    const key = `${archive.startDate}|${archive.endDate}`
+    const totals = archiveTotalsByPeriod.get(key) || { month: archive.endDate.slice(0, 7), branchTotal: 0 }
+    if (archive.branch === 'الكل') totals.companyTotal = archive.totalNet
+    else totals.branchTotal += archive.totalNet
+    archiveTotalsByPeriod.set(key, totals)
+  })
+  const archivedTotalsByMonth = new Map<string, number>()
+  archiveTotalsByPeriod.forEach((totals) => {
+    archivedTotalsByMonth.set(
+      totals.month,
+      (archivedTotalsByMonth.get(totals.month) || 0) + (totals.companyTotal ?? totals.branchTotal),
+    )
+  })
+  const periodEnd = new Date(`${payrollEndDate}T00:00:00`)
+  const payrollTrend = Number.isNaN(periodEnd.getTime()) ? [] : Array.from({ length: 6 }, (_, index) => {
+    const month = new Date(periodEnd.getFullYear(), periodEnd.getMonth() - 5 + index, 1)
+    const monthKey = toLocalDateKey(month).slice(0, 7)
+    return {
+      monthKey,
+      label: new Intl.DateTimeFormat('ar-EG', { month: 'short', year: '2-digit' }).format(month),
+      total: monthKey === payrollEndDate.slice(0, 7)
+        ? overviewNetPayroll
+        : archivedTotalsByMonth.get(monthKey) || 0,
+    }
+  })
+  const maxPayrollTrend = Math.max(...payrollTrend.map((month) => month.total), 0)
+  const todayKey = todayInfo.key
+  const activeEmployees = employees.filter((employee) => employee.status === 'نشط')
+  const presentToday = activeEmployees.filter((employee) =>
+    attendanceRecords[`${employee.id}-${todayKey}`] === true,
+  ).length
+  const trackedToday = activeEmployees.filter((employee) =>
+    Object.prototype.hasOwnProperty.call(attendanceRecords, `${employee.id}-${todayKey}`),
+  ).length
+  const absentToday = trackedToday - presentToday
+  const notTrackedToday = activeEmployees.length - trackedToday
+  const attendanceRate = activeEmployees.length > 0
+    ? Math.round((presentToday / activeEmployees.length) * 100)
+    : 0
+  const attendanceGradient = activeEmployees.length > 0
+    ? `conic-gradient(#5dca8b 0 ${(presentToday / activeEmployees.length) * 100}%, #ec7a7a ${(presentToday / activeEmployees.length) * 100}% ${((presentToday + absentToday) / activeEmployees.length) * 100}%, #e8eaf0 ${((presentToday + absentToday) / activeEmployees.length) * 100}% 100%)`
+    : 'conic-gradient(#e8eaf0 0 100%)'
+  const employeesOnLeave = employees.filter((employee) => employee.status === 'إجازة')
   const getPayrollEmployeeStatus = (employeeId: number) =>
     payrollEmployeeStatuses.find(
       (item) => item.employeeId === employeeId && item.periodKey === currentPeriodKey,
     )
-  const getCarriedBalance = (employeeId: number) =>
-    carriedBalances
-      .filter((item) => item.employeeId === employeeId)
-      .reduce((sum, item) => sum + item.amount, 0)
+  const getPayrollEmployeePaidAmount = (employee: Employee) => {
+    const status = getPayrollEmployeeStatus(employee.id)
+    if (status?.status === 'مصروف') return Math.max(getPayrollNet(employee), 0)
+    if (status?.status === 'مصروف جزئي') return Math.max(status.paidAmount, 0)
+    return 0
+  }
+  const getPayrollEmployeeRemaining = (employee: Employee) =>
+    isPayrollPeriodClosed
+      ? getPayrollArchiveRow(employee.id)?.remaining ?? getCarriedBalance(employee.id)
+      : Math.max(getPayrollNet(employee) - getPayrollEmployeePaidAmount(employee), 0)
+  const closePreviewStats = {
+    fullyPaidCount: payrollStatsEmployees.filter((employee) =>
+      getPayrollEmployeeStatus(employee.id)?.status === 'مصروف',
+    ).length,
+    partiallyPaidCount: payrollStatsEmployees.filter((employee) =>
+      getPayrollEmployeeStatus(employee.id)?.status === 'مصروف جزئي',
+    ).length,
+    unpaidCount: payrollStatsEmployees.filter((employee) =>
+      !['مصروف', 'مصروف جزئي'].includes(getPayrollEmployeeStatus(employee.id)?.status || ''),
+    ).length,
+    totalPaid: payrollStatsEmployees.reduce((sum, employee) =>
+      sum + getPayrollEmployeePaidAmount(employee), 0,
+    ),
+    totalRemaining: payrollStatsEmployees.reduce((sum, employee) =>
+      sum + getPayrollEmployeeRemaining(employee), 0,
+    ),
+  }
+  const invalidPartialPaymentEmployees = payrollStatsEmployees.filter((employee) => {
+    const status = getPayrollEmployeeStatus(employee.id)
+    const paidAmount = Number(status?.paidAmount)
+    return status?.status === 'مصروف جزئي' &&
+      (!Number.isFinite(paidAmount) || paidAmount <= 0 || paidAmount > Math.max(getPayrollNet(employee), 0))
+  })
+  const invalidPayrollAmountEmployees = payrollStatsEmployees.filter((employee) =>
+    !Number.isFinite(getPayrollNet(employee)) || getPayrollNet(employee) < 0,
+  )
+  const zeroValuePaidEmployees = payrollStatsEmployees.filter((employee) =>
+    getPayrollEmployeeStatus(employee.id)?.status === 'مصروف' && getPayrollNet(employee) <= 0,
+  )
+  const missingPaymentDateCount = payrollStatsEmployees.filter((employee) => {
+    const status = getPayrollEmployeeStatus(employee.id)
+    return ['مصروف', 'مصروف جزئي'].includes(status?.status || '') && !status?.paidDate
+  }).length
+  const employeesWithoutAttendanceCount = payrollStatsEmployees.filter((employee) =>
+    !payrollPeriodDates.some((date) =>
+      Object.prototype.hasOwnProperty.call(attendanceRecords, `${employee.id}-${toLocalDateKey(date)}`),
+    ),
+  ).length
+  const employeesWithoutPaymentStatusCount = payrollStatsEmployees.filter((employee) =>
+    !getPayrollEmployeeStatus(employee.id),
+  ).length
+  const closePeriodErrors: string[] = []
+  if (payrollPeriodDates.length === 0) closePeriodErrors.push('حدد فترة زمنية صحيحة قبل الإغلاق.')
+  if (payrollStatsEmployees.length === 0) closePeriodErrors.push('لا يوجد موظفون ضمن الفرع والفترة المحددين.')
+  if (invalidPartialPaymentEmployees.length > 0) {
+    closePeriodErrors.push(
+      `راجع مبالغ الصرف الجزئي للموظفين: ${invalidPartialPaymentEmployees.map((employee) => employee.name).join('، ')}.`,
+    )
+  }
+  if (invalidPayrollAmountEmployees.length > 0) {
+    closePeriodErrors.push(
+      `صافي الراتب غير صالح أو سالب للموظفين: ${invalidPayrollAmountEmployees.map((employee) => employee.name).join('، ')}.`,
+    )
+  }
+  if (zeroValuePaidEmployees.length > 0) {
+    closePeriodErrors.push(
+      `أزيلوا حالة «مصروف» أو راجعوا صافي الراتب للموظفين: ${zeroValuePaidEmployees.map((employee) => employee.name).join('، ')}.`,
+    )
+  }
+  if (missingPaymentDateCount > 0) {
+    closePeriodErrors.push(`يوجد ${missingPaymentDateCount} موظفًا بحالة صرف دون تاريخ صرف مسجل.`)
+  }
+  const closePeriodWarnings: string[] = []
+  if (employeesWithoutPaymentStatusCount > 0) {
+    closePeriodWarnings.push(`${employeesWithoutPaymentStatusCount} موظفًا لم تُسجل لهم حالة صرف؛ سيُعاملون كغير مصروفين.`)
+  }
+  if (employeesWithoutAttendanceCount > 0) {
+    closePeriodWarnings.push(`${employeesWithoutAttendanceCount} موظفًا بلا سجلات حضور في الفترة؛ سيُحسب المستحق وفق أيام العمل المسجلة بملف الموظف.`)
+  }
+  if (closePreviewStats.totalRemaining > 0) {
+    closePeriodWarnings.push(`سيُرحل مبلغ ${formatNumber(Math.round(closePreviewStats.totalRemaining))} ج.م عن الموظفين غير المصروفين بالكامل.`)
+  }
   const updatePayrollEmployeeStatus = (
     employeeId: number,
     status: PayrollEmployeeStatus['status'],
@@ -357,42 +796,72 @@ function App() {
   ) => {
     setPayrollEmployeeStatuses((current) => [
       ...current.filter((item) => !(item.employeeId === employeeId && item.periodKey === currentPeriodKey)),
-      { employeeId, periodKey: currentPeriodKey, status, paidAmount, paidDate, reason },
+      { employeeId, periodKey: currentPeriodKey, status, paidAmount, paidDate, reason, carriedBalanceSettled: false },
     ])
-    if (status === 'مصروف' && paidAmount > 0) {
-      let remainingPaidAmount = paidAmount
-      setCarriedBalances((current) =>
-        current
-          .map((item) => {
-            if (item.employeeId !== employeeId || remainingPaidAmount <= 0) return item
-            const settledAmount = Math.min(item.amount, remainingPaidAmount)
-            remainingPaidAmount -= settledAmount
-            return { ...item, amount: item.amount - settledAmount }
-          })
-          .filter((item) => item.amount > 0),
-      )
-    }
   }
 
   const closePayrollPeriod = () => {
     if (isPayrollPeriodClosed) {
       setPayrollPeriodStatus('هذه الفترة مؤرشفة ومغلقة بالفعل.')
-      return
+      return false
     }
-    const suspendedBalances: CarriedPayrollBalance[] = payrollStatsEmployees
-      .filter((employee) => getPayrollEmployeeStatus(employee.id)?.status === 'معلق')
-      .map((employee) => {
-        const status = getPayrollEmployeeStatus(employee.id)
-        return {
-          employeeId: employee.id,
-          periodKey: currentPeriodKey,
-          amount: Math.max(getPayrollNet(employee) - getCarriedBalance(employee.id), 0),
-          reason: status?.reason || 'لم يتم الصرف',
-        }
-      })
-    if (suspendedBalances.length > 0) {
-      setCarriedBalances((current) => [...current, ...suspendedBalances])
+    if (closePeriodErrors.length > 0) {
+      setPayrollPeriodStatus(closePeriodErrors[0])
+      return false
     }
+    const settlements = payrollStatsEmployees.map((employee) => {
+      const status = getPayrollEmployeeStatus(employee.id)
+      const carriedBalance = getCarriedBalance(employee.id)
+      const payrollNetAmount = getPayrollNet(employee)
+      const currentPeriodNet = payrollNetAmount - carriedBalance
+      const balanceOffset = Math.min(carriedBalance, Math.max(-currentPeriodNet, 0))
+      const remainingCarriedBalance = carriedBalance - balanceOffset
+      const paidAmount = getPayrollEmployeePaidAmount(employee)
+      const newlyRecordedPayment = status?.carriedBalanceSettled === false &&
+        (status.status === 'مصروف' || status.status === 'مصروف جزئي')
+      const paidToCarriedBalance = newlyRecordedPayment
+        ? Math.min(remainingCarriedBalance, paidAmount)
+        : 0
+      const paidToCurrentPeriod = newlyRecordedPayment
+        ? Math.max(paidAmount - remainingCarriedBalance, 0)
+        : status?.status === 'مصروف'
+          ? Math.max(currentPeriodNet, 0)
+          : 0
+      return {
+        employee,
+        status,
+        balanceReduction: balanceOffset + paidToCarriedBalance,
+        carryForwardAmount: Math.max(Math.max(currentPeriodNet, 0) - paidToCurrentPeriod, 0),
+      }
+    })
+    const unpaidBalances: CarriedPayrollBalance[] = settlements
+      .filter((settlement) => settlement.carryForwardAmount > 0)
+      .map(({ employee, status, carryForwardAmount }) => ({
+        employeeId: employee.id,
+        periodKey: currentPeriodKey,
+        amount: carryForwardAmount,
+        reason: status?.reason || 'لم يتم الصرف',
+      }))
+    const remainingEmployeeCount = settlements.filter(
+      (settlement) =>
+        Math.max(getCarriedBalance(settlement.employee.id) - settlement.balanceReduction, 0) +
+          settlement.carryForwardAmount >
+        0,
+    ).length
+    setCarriedBalances((current) => {
+      const settledBalances = settlements.reduce((balances, settlement) => {
+        let remainingReduction = settlement.balanceReduction
+        return balances
+          .map((item) => {
+            if (item.employeeId !== settlement.employee.id || remainingReduction <= 0) return item
+            const settledAmount = Math.min(item.amount, remainingReduction)
+            remainingReduction -= settledAmount
+            return { ...item, amount: item.amount - settledAmount }
+          })
+          .filter((item) => item.amount > 0)
+      }, current)
+      return [...settledBalances, ...unpaidBalances]
+    })
     const periodRows = payrollStatsEmployees.map((employee) => ({
       employeeId: employee.id,
       name: employee.name,
@@ -404,6 +873,10 @@ function App() {
       advance: getAdvanceTotal(employee),
       deduction: getAdjustmentTotals(employee).deduction,
       net: getPayrollNet(employee),
+      paymentStatus: getPayrollEmployeeStatus(employee.id)?.status || 'مستحق للصرف',
+      paidAmount: getPayrollEmployeePaidAmount(employee),
+      carriedBalance: getCarriedBalance(employee.id),
+      remaining: getPayrollEmployeeRemaining(employee),
       notes: employee.notes || '',
     }))
     setPayrollArchives((current) => ({
@@ -418,10 +891,11 @@ function App() {
       },
     }))
     setPayrollPeriodStatus(
-      suspendedBalances.length > 0
-        ? `تم إغلاق الفترة وأرشفة بياناتها، وتم ترحيل ${suspendedBalances.length} صرف معلق إلى الفترة القادمة.`
+      remainingEmployeeCount > 0
+        ? `تم إغلاق الفترة وأرشفة بياناتها، وتم ترحيل المتبقي عن ${remainingEmployeeCount} موظف.`
         : 'تم إغلاق الفترة وأرشفة بياناتها بنجاح.',
     )
+    return true
   }
 
   const startNextPayrollPeriod = () => {
@@ -444,7 +918,7 @@ function App() {
     ? calculateAdjustmentAmount(
         previewAdjustmentEmployee,
         adjustmentUnit,
-        Number(adjustmentQuantity) || 0,
+        Number(normalizeNumerals(adjustmentQuantity)) || 0,
         workHoursPerDay,
         workDaysPerMonth,
       )
@@ -457,8 +931,13 @@ function App() {
     if (!name) return
     const department = String(form.get('department') || 'عام')
     const branch = String(form.get('branch') || branches[0] || 'الفرع الرئيسي')
-    const salary = Number(form.get('salary') || 0)
-    const workDays = Number(form.get('workDays') || 26)
+    const salary = Number(normalizeNumerals(String(form.get('salary') || '0')))
+    const workDays = Number(normalizeNumerals(String(form.get('workDays') || '26')))
+    if (!Number.isFinite(salary) || salary < 0 || !Number.isFinite(workDays) || workDays < 0 || workDays > 31) {
+      setEmployeeFormError('تحقق من الراتب وأيام العمل؛ أيام العمل يجب أن تكون من 0 إلى 31.')
+      return
+    }
+    setEmployeeFormError('')
     const extra = 0
     const advances = 0
     const deductions = 0
@@ -480,11 +959,13 @@ function App() {
 
   const openAddModal = () => {
     setEditingEmployee(null)
+    setEmployeeFormError('')
     setShowEmployeeModal(true)
   }
 
   const openEditModal = (employee: Employee) => {
     setEditingEmployee(employee)
+    setEmployeeFormError('')
     setShowEmployeeModal(true)
   }
 
@@ -512,7 +993,7 @@ function App() {
   }
 
   const exportAttendance = () => {
-    const dates = getDateRange(attendanceStartDate, attendanceEndDate)
+    const dates = getDateRange(payrollStartDate, payrollEndDate)
     const branchEmployees = employees.filter((employee) => employee.branch === attendanceBranch)
     const rows: (string | number)[][] = [
       ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'من تاريخ', 'إلى تاريخ', ...dates.map((date) => toLocalDateKey(date))],
@@ -520,8 +1001,8 @@ function App() {
         employee.id,
         employee.name,
         employee.branch,
-        attendanceStartDate,
-        attendanceEndDate,
+        payrollStartDate,
+        payrollEndDate,
         ...dates.map((date) => attendanceRecords[`${employee.id}-${toLocalDateKey(date)}`] ? 'حضور' : 'غائب'),
       ]),
     ]
@@ -531,7 +1012,7 @@ function App() {
     }))
     const workbook = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(workbook, worksheet, 'الحضور')
-    XLSX.writeFile(workbook, `attendance-${attendanceBranch}-${attendanceStartDate}-${attendanceEndDate}.xlsx`)
+    XLSX.writeFile(workbook, `attendance-${attendanceBranch}-${payrollStartDate}-${payrollEndDate}.xlsx`)
   }
 
   const importAttendance = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -570,8 +1051,8 @@ function App() {
     const importedStart = firstValues[startIndex]?.trim()
     const importedEnd = firstValues[endIndex]?.trim()
     if (importedBranch) setAttendanceBranch(importedBranch)
-    if (importedStart) setAttendanceStartDate(importedStart)
-    if (importedEnd) setAttendanceEndDate(importedEnd)
+    if (importedStart) setPayrollStartDate(importedStart)
+    if (importedEnd) setPayrollEndDate(importedEnd)
 
     const dateColumns = header.slice(5)
     const nextRecords: Record<string, boolean> = {}
@@ -642,7 +1123,7 @@ function App() {
       const name = values[nameIndex]?.trim()
       if (!name) return null
       const code = values[codeIndex]?.trim()
-      const salary = Number(String(values[salaryIndex] || '0').replace(/[^\d.-]/g, ''))
+      const salary = Number(normalizeNumerals(String(values[salaryIndex] || '0')).replace(/[^\d.-]/g, ''))
       const branch = values[branchIndex]?.trim() || branches[0] || 'الفرع الرئيسي'
       const numericCode = Number(code.replace(/^EMP-/i, ''))
       return {
@@ -674,8 +1155,8 @@ function App() {
         <div className="brand">
           <div className="brand-mark">SP</div>
           <div>
-            <strong>{companyName}</strong>
-            <span>نظام الموارد البشرية</span>
+            <strong>Smart Payroll</strong>
+            <span>نظام المرتبات والموارد البشرية</span>
           </div>
           <button
             type="button"
@@ -697,19 +1178,19 @@ function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <div className="avatar small">م ع</div>
+          <div className="avatar small">{displayName.slice(0, 2).toUpperCase()}</div>
           <div>
-            <strong>محمد عزام</strong>
-            <span>مدير النظام</span>
+            <strong>{displayName}</strong>
+            <span>مدير النظام · {username}</span>
           </div>
-          <button className="icon-button" title="الإعدادات" onClick={() => setPage('settings')}>⚙</button>
+          <button className="icon-button" title="تسجيل الخروج" onClick={onLogout}>↪</button>
         </div>
       </aside>
 
       <main className="main">
         <header className="topbar">
           <div>
-            <p className="eyebrow">شهر ديسمبر 2026</p>
+            <p className="eyebrow">{formatPeriodLabel(payrollStartDate, payrollEndDate)}</p>
             <h1>{navItems.find((item) => item.id === page)?.label}</h1>
           </div>
           <div className="topbar-actions">
@@ -720,41 +1201,68 @@ function App() {
             <button className="icon-button notification" title="الإشعارات">♢</button>
           </div>
         </header>
+        {storageError && (
+          <div className="storage-error-banner" role="alert">
+            <span>تعذر حفظ أحدث التغييرات في قاعدة البيانات: {storageError}</span>
+            <button type="button" className="secondary-button" onClick={() => setSaveRetry((current) => current + 1)}>
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
 
         {page === 'overview' && (
           <div className="content">
+            <section className="card overview-company-card">
+              <div className="brand-mark" aria-hidden="true">SP</div>
+              <div className="overview-company-details">
+                <span>الشركة</span>
+                <h2>{hasCompanyName ? companyName : 'لم يتم تحديد اسم الشركة'}</h2>
+                <p>{hasCompanyName ? 'لوحة متابعة المرتبات والموارد البشرية' : 'أدخل اسم الشركة من الإعدادات ليظهر هنا وفي نماذج الطباعة.'}</p>
+              </div>
+              {!hasCompanyName && (
+                <button type="button" className="secondary-button" onClick={() => setPage('settings')}>
+                  تحديد اسم الشركة
+                </button>
+              )}
+            </section>
             <section className="stats-grid">
-              <StatCard label="إجمالي الموظفين" value={String(employees.length)} detail="+2 هذا الشهر" icon="♙" tone="violet" />
-              <StatCard label="حاضرون اليوم" value="42" detail="من أصل 45 موظف" icon="✓" tone="green" />
-              <StatCard label="طلبات الإجازة" value="7" detail="3 بانتظار الموافقة" icon="☼" tone="orange" />
-              <StatCard label="صافي الرواتب" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="عن شهر ديسمبر" icon="₪" tone="blue" />
+              <StatCard label="إجمالي الموظفين" value={String(employees.length)} detail="الموظفون المسجلون" icon="♙" tone="violet" />
+              <StatCard label="حاضرون اليوم" value={String(presentToday)} detail={`تم تسجيل الحضور لـ ${trackedToday} من ${activeEmployees.length}`} icon="✓" tone="green" />
+              <StatCard label="موظفون في إجازة" value={String(employeesOnLeave.length)} detail="حسب حالة الموظف المسجلة" icon="☼" tone="orange" />
+              <StatCard label="صافي الرواتب" value={`${formatNumber(Math.round(overviewNetPayroll))} ج.م`} detail={formatPeriodLabel(payrollStartDate, payrollEndDate)} icon="₪" tone="blue" />
             </section>
 
             <section className="dashboard-grid">
               <div className="card payroll-chart">
                 <div className="card-header">
-                  <div><h2>تطور الرواتب</h2><p>مقارنة الأشهر الستة الأخيرة</p></div>
-                  <button className="select-button">آخر 6 أشهر⌄</button>
+                  <div><h2>تطور الرواتب</h2><p>تقدير الفترة المحددة وآخر الفترات المؤرشفة</p></div>
+                  <button type="button" className="select-button" onClick={() => setPage('payroll')}>{formatPeriodLabel(payrollStartDate, payrollEndDate)}⌄</button>
                 </div>
                 <div className="chart">
-                  {[58, 68, 63, 75, 71, 88].map((height, index) => (
-                    <div className="bar-column" key={index}>
-                      <div className="bar-track"><div className="bar" style={{ height: `${height}%` }} /></div>
-                      <span>{['يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'][index]}</span>
+                  {payrollTrend.map((month) => (
+                    <div className="bar-column" key={month.monthKey} title={`${month.label}: ${formatNumber(Math.round(month.total))} ج.م`}>
+                      <div className="bar-track">
+                        <div
+                          className="bar"
+                          style={{ height: `${maxPayrollTrend > 0 ? Math.max((month.total / maxPayrollTrend) * 100, month.total > 0 ? 2 : 0) : 0}%` }}
+                        />
+                      </div>
+                      <strong className="chart-value">{month.total > 0 ? formatNumber(Math.round(month.total)) : '—'}</strong>
+                      <span>{month.label}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
               <div className="card attendance-card">
-                <div className="card-header"><div><h2>حالة الحضور اليوم</h2><p>آخر تحديث منذ دقيقة</p></div></div>
-                <div className="donut">
-                  <div className="donut-center"><strong>93%</strong><span>حضور</span></div>
+                <div className="card-header"><div><h2>حالة الحضور اليوم</h2><p>{todayInfo.label}</p></div></div>
+                <div className="donut" style={{ background: attendanceGradient }}>
+                  <div className="donut-center"><strong>{attendanceRate}%</strong><span>من الموظفين النشطين</span></div>
                 </div>
                 <div className="attendance-legend">
-                  <span><i className="dot green" />حاضر <strong>42</strong></span>
-                  <span><i className="dot orange" />متأخر <strong>3</strong></span>
-                  <span><i className="dot red" />غائب <strong>2</strong></span>
+                  <span><i className="dot green" />حاضر <strong>{presentToday}</strong></span>
+                  <span><i className="dot red" />غائب <strong>{absentToday}</strong></span>
+                  <span><i className="dot gray" />غير مسجل <strong>{notTrackedToday}</strong></span>
                 </div>
               </div>
 
@@ -772,11 +1280,18 @@ function App() {
 
               <div className="card leaves-card">
                 <div className="card-header">
-                  <div><h2>طلبات الإجازة</h2><p>تحتاج إلى مراجعتك</p></div>
-                  <button className="link-button" onClick={() => setPage('leaves')}>عرض الكل</button>
+                  <div><h2>الموظفون في إجازة</h2><p>من حالات الموظفين المسجلة</p></div>
+                  <button className="link-button" onClick={() => setPage('employees')}>عرض الموظفين</button>
                 </div>
-                <LeaveRequest name="سارة علي" type="إجازة سنوية" dates="16 - 18 ديسمبر" status="قيد الانتظار" />
-                <LeaveRequest name="يوسف إبراهيم" type=" إذن شخصي" dates="15 ديسمبر، ساعتان" status="قيد الانتظار" />
+                <div className="dashboard-leave-list">
+                  {employeesOnLeave.map((employee) => (
+                    <div className="dashboard-leave-row" key={employee.id}>
+                      <strong>{employee.name}</strong>
+                      <span>{employee.branch}</span>
+                    </div>
+                  ))}
+                  {employeesOnLeave.length === 0 && <p className="empty-state">لا يوجد موظفون مسجلون في إجازة.</p>}
+                </div>
               </div>
             </section>
           </div>
@@ -852,13 +1367,13 @@ function App() {
                 </select>
               </div>
               <div className="attendance-filter-item">
-                <label htmlFor="attendanceStartDate">من تاريخ</label>
+                <label htmlFor="attendanceStartDate">من تاريخ الفترة المحددة</label>
                 <input
                   id="attendanceStartDate"
                   type="date"
-                  value={attendanceStartDate}
-                  max={attendanceEndDate}
-                  onChange={(event) => setAttendanceStartDate(event.target.value)}
+                  value={payrollStartDate}
+                  max={payrollEndDate}
+                  onChange={(event) => setPayrollStartDate(event.target.value)}
                 />
               </div>
               <div className="attendance-filter-item">
@@ -866,9 +1381,9 @@ function App() {
                 <input
                   id="attendanceEndDate"
                   type="date"
-                  value={attendanceEndDate}
-                  min={attendanceStartDate}
-                  onChange={(event) => setAttendanceEndDate(event.target.value)}
+                  value={payrollEndDate}
+                  min={payrollStartDate}
+                  onChange={(event) => setPayrollEndDate(event.target.value)}
                 />
               </div>
               <div className="attendance-actions">
@@ -883,24 +1398,25 @@ function App() {
 
             <AttendanceTable
               employees={employees.filter((employee) => employee.branch === attendanceBranch)}
-              startDate={attendanceStartDate}
-              endDate={attendanceEndDate}
+              startDate={payrollStartDate}
+              endDate={payrollEndDate}
               records={attendanceRecords}
               onToggle={(key) => setAttendanceRecords((current) => ({ ...current, [key]: !current[key] }))}
             />
             <div className="attendance-save-footer">
-              {attendanceSaveMessage && <div className="settings-success attendance-save-message">{attendanceSaveMessage}</div>}
+              {attendanceSaveMessage && <div className={`${attendanceSaveError ? 'import-message' : 'settings-success'} attendance-save-message`}>{attendanceSaveMessage}</div>}
               <button
                 type="button"
                 className="primary-button attendance-save-button"
-                onClick={() => {
-                  localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
-                  localStorage.setItem('smartPayrollAttendanceFilters', JSON.stringify({
-                    branch: attendanceBranch,
-                    startDate: attendanceStartDate,
-                    endDate: attendanceEndDate,
-                  }))
-                  setAttendanceSaveMessage('تم الحفظ')
+                onClick={async () => {
+                  try {
+                    await saveAppState(persistedAppState)
+                    setAttendanceSaveError(false)
+                    setAttendanceSaveMessage('تم حفظ البيانات في قاعدة البيانات.')
+                  } catch (error) {
+                    setAttendanceSaveError(true)
+                    setAttendanceSaveMessage(error instanceof Error ? error.message : 'تعذر حفظ بيانات الحضور.')
+                  }
                 }}
               >
                 حفظ البيانات
@@ -925,7 +1441,7 @@ function App() {
                 const type = String(form.get('type')) as 'إضافي' | 'خصم'
                 const date = String(form.get('date'))
                 const unit = String(form.get('unit')) as 'يوم' | 'ساعة'
-                const quantity = Number(form.get('quantity'))
+                const quantity = Number(normalizeNumerals(String(form.get('quantity') || '')))
                 if (!date || !Number.isFinite(quantity) || quantity <= 0) return
                 setAdjustments((current) => [
                   ...current,
@@ -978,7 +1494,7 @@ function App() {
                     <option>يوم</option>
                   </select>
                 </label>
-                <label>العدد<input name="quantity" type="text" inputMode="decimal" pattern="[0-9]*[.]?[0-9]*" required placeholder="اكتب العدد" value={adjustmentQuantity} onChange={(event) => setAdjustmentQuantity(event.target.value)} /></label>
+                <label>العدد<input name="quantity" type="text" inputMode="decimal" pattern="[0-9٠-٩۰-۹]*[.٫]?[0-9٠-٩۰-۹]*" required placeholder="اكتب العدد" value={adjustmentQuantity} onChange={(event) => setAdjustmentQuantity(normalizeNumerals(event.target.value))} /></label>
                 <div className="adjustment-calculated-box">
                   <span>المبلغ المحسوب</span>
                   <strong>{formatNumber(previewAdjustmentAmount)} ج.م</strong>
@@ -1060,7 +1576,7 @@ function App() {
               </div>
               <button type="button" className="secondary-button payroll-print-button" onClick={() => setShowPayrollPrintPreview(true)}>▣ طباعة بيان المرتبات</button>
               <div className="payroll-period-actions">
-                <button type="button" className="secondary-button" disabled={isPayrollPeriodClosed} onClick={closePayrollPeriod}>إغلاق وأرشفة الفترة</button>
+                <button type="button" className="secondary-button" disabled={isPayrollPeriodClosed} onClick={() => setShowClosePreview(true)}>معاينة وإغلاق الفترة</button>
                 <button type="button" className="primary-button" onClick={startNextPayrollPeriod}>بدء فترة جديدة</button>
               </div>
             </div>
@@ -1070,6 +1586,12 @@ function App() {
                 const branchEmployees = employees.filter((employee) => employee.branch === branch)
                 const branchBasic = branchEmployees.reduce((sum, employee) => sum + employee.salary, 0)
                 const branchNet = branchEmployees.reduce((sum, employee) => sum + getPayrollNet(employee), 0)
+                const paidEmployeeCount = branchEmployees.filter(
+                  (employee) => ['مصروف', 'مصروف جزئي'].includes(getPayrollEmployeeStatus(employee.id)?.status || ''),
+                ).length
+                const allBranchEmployeesPaid = branchEmployees.length > 0 && branchEmployees.every(
+                  (employee) => getPayrollEmployeeStatus(employee.id)?.status === 'مصروف',
+                )
                 return (
                   <div className="card branch-payroll-card" key={branch}>
                     <div className="branch-payroll-header">
@@ -1083,49 +1605,206 @@ function App() {
                       </div>
                     </div>
                     <div className="employee-table-card payroll-table">
-                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>أيام العمل</span><span>المستحق</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span><span>رصيد مرحل</span><span>حالة الصرف</span><span>الملاحظات</span></div>
-                      {branchEmployees.map((employee) => (
-                        <div className="table-row full" key={employee.id}>
-                          <EmployeeIdentity employee={employee} />
-                          <span>{formatNumber(employee.salary)} ج.م</span>
-                          <span>{getPayrollWorkDays(employee)} يومًا</span>
-                          <span>{formatNumber(getPayrollDue(employee))} ج.م</span>
-                          <span>{formatNumber(getAdjustmentTotals(employee).extra)} ج.م</span>
-                          <span>{formatNumber(getAdvanceTotal(employee))} ج.م</span>
-                          <span>{formatNumber(getAdjustmentTotals(employee).deduction)} ج.م</span>
-                          <strong>{formatNumber(getPayrollNet(employee))} ج.م</strong>
-                          <span className="carried-balance">{formatNumber(getCarriedBalance(employee.id))} ج.م</span>
-                          <select
-                            className="payroll-status-select"
-                            value={getPayrollEmployeeStatus(employee.id)?.status || 'مستحق للصرف'}
-                            onChange={(event) => {
-                              const status = event.target.value as PayrollEmployeeStatus['status']
-                              if (status === 'مصروف') {
-                                const paidAmount = window.prompt('المبلغ المدفوع:', String(getPayrollNet(employee)))
-                                if (paidAmount === null) return
-                                const paidDate = window.prompt('تاريخ الصرف:', payrollEndDate)
-                                updatePayrollEmployeeStatus(employee.id, status, Number(paidAmount) || 0, paidDate || payrollEndDate)
-                              } else if (status === 'معلق') {
-                                const reason = window.prompt('سبب التعليق:')
-                                if (reason === null) return
-                                updatePayrollEmployeeStatus(employee.id, status, 0, '', reason)
-                              } else {
-                                updatePayrollEmployeeStatus(employee.id, status)
-                              }
-                            }}
-                          >
-                            <option>مستحق للصرف</option>
-                            <option>مصروف</option>
-                            <option>معلق</option>
-                          </select>
-                          <span>{employee.notes || '—'}</span>
-                        </div>
-                      ))}
+                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>أيام العمل</span><span>المستحق</span><span>رصيد مرحل</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span><label className="payroll-select-all-checkbox"><span>صرف كامل</span><input
+                        type="checkbox"
+                        aria-label={`اختيار صرف جميع رواتب ${branch}`}
+                        checked={allBranchEmployeesPaid}
+                        ref={(checkbox) => {
+                          if (checkbox) checkbox.indeterminate = paidEmployeeCount > 0 && !allBranchEmployeesPaid
+                        }}
+                        disabled={isPayrollPeriodClosed || branchEmployees.length === 0}
+                        onChange={(event) => {
+                          const status = event.currentTarget.checked ? 'مصروف' : 'مستحق للصرف'
+                          branchEmployees.forEach((employee) => updatePayrollEmployeeStatus(
+                            employee.id,
+                            status,
+                            status === 'مصروف' ? Math.max(getPayrollNet(employee), 0) : 0,
+                            status === 'مصروف' ? payrollEndDate : '',
+                          ))
+                        }}
+                      /></label><span>صرف جزئي</span><span>المتبقي</span><span>الملاحظات</span></div>
+                      {branchEmployees.map((employee) => {
+                        const employeePaymentStatus = getPayrollEmployeeStatus(employee.id)
+                        const netAmount = getPayrollNet(employee)
+                        return (
+                          <div className="table-row full" key={employee.id}>
+                            <EmployeeIdentity employee={employee} />
+                            <span>{formatNumber(employee.salary)} ج.م</span>
+                            <span>{getPayrollWorkDays(employee)} يومًا</span>
+                            <span>{formatNumber(getPayrollDue(employee))} ج.م</span>
+                            <span className="carried-balance">{formatNumber(getPayrollEmployeeCarriedBalance(employee))} ج.م</span>
+                            <span>{formatNumber(getAdjustmentTotals(employee).extra)} ج.م</span>
+                            <span>{formatNumber(getAdvanceTotal(employee))} ج.م</span>
+                            <span>{formatNumber(getAdjustmentTotals(employee).deduction)} ج.م</span>
+                            <strong>{formatNumber(netAmount)} ج.م</strong>
+                            <label className="payroll-payment-checkbox">
+                              <input
+                                type="checkbox"
+                                aria-label={`تم صرف راتب ${employee.name}`}
+                                checked={employeePaymentStatus?.status === 'مصروف'}
+                                disabled={isPayrollPeriodClosed}
+                                onChange={(event) => updatePayrollEmployeeStatus(
+                                  employee.id,
+                                  event.target.checked ? 'مصروف' : 'مستحق للصرف',
+                                  event.target.checked ? Math.max(netAmount, 0) : 0,
+                                  event.target.checked ? payrollEndDate : '',
+                                )}
+                              />
+                            </label>
+                            <label className="payroll-partial-payment">
+                              <span className="visually-hidden">مبلغ الصرف الجزئي لـ {employee.name}</span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9٠-٩۰-۹]*"
+                                aria-label={`مبلغ الصرف الجزئي لـ ${employee.name}`}
+                                aria-invalid={employeePaymentStatus?.status === 'مصروف جزئي' && (
+                                  employeePaymentStatus.paidAmount <= 0 ||
+                                  employeePaymentStatus.paidAmount > Math.max(netAmount, 0)
+                                )}
+                                value={employeePaymentStatus?.status === 'مصروف جزئي' ? employeePaymentStatus.paidAmount : ''}
+                                disabled={isPayrollPeriodClosed}
+                                onChange={(event) => {
+                                  const enteredAmount = normalizeNumerals(event.currentTarget.value)
+                                  if (!/^\d*$/.test(enteredAmount)) return
+                                  const amount = enteredAmount === '' ? 0 : Number(enteredAmount)
+                                  const isValidAmount = amount <= Math.max(netAmount, 0)
+                                  setPayrollPeriodStatus(
+                                    isValidAmount ? '' : `مبلغ الصرف الجزئي للموظف ${employee.name} يجب ألا يتجاوز صافي الراتب.`,
+                                  )
+                                  updatePayrollEmployeeStatus(
+                                    employee.id,
+                                    amount > 0 ? 'مصروف جزئي' : 'مستحق للصرف',
+                                    amount,
+                                    amount > 0 ? payrollEndDate : '',
+                                  )
+                                }}
+                              />
+                            </label>
+                            <strong className="payroll-remaining-balance">
+                              {formatNumber(getPayrollEmployeeRemaining(employee))} ج.م
+                            </strong>
+                            <span>{employee.notes || '—'}</span>
+                          </div>
+                        )
+                      })}
                       {branchEmployees.length === 0 && <div className="empty-state">لا يوجد موظفون مرتبطون بهذا الفرع</div>}
                     </div>
                   </div>
                 )
               })}
+            </div>
+          </div>
+        )}
+
+        {page === 'archives' && (
+          <div className="content">
+            <div className="card archive-filters-card">
+              <div className="card-header">
+                <div><h2>الفترات المغلقة والمؤرشفة</h2><p>{archivedPeriods.length} فترة محفوظة</p></div>
+              </div>
+              <div className="archive-filters">
+                <label>
+                  البحث بالتاريخ أو الفرع
+                  <input
+                    type="search"
+                    value={archiveSearch}
+                    onChange={(event) => setArchiveSearch(event.target.value)}
+                    placeholder="مثال: سنة-شهر أو اسم الفرع"
+                  />
+                </label>
+                <label>
+                  الفرع
+                  <select value={archiveBranchFilter} onChange={(event) => setArchiveBranchFilter(event.target.value)}>
+                    <option>الكل</option>
+                    {archiveBranches.map((branch) => <option key={branch}>{branch}</option>)}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="card archive-list-card">
+              <div className="archive-table-scroll">
+                <table className="archive-table">
+                  <thead>
+                    <tr>
+                      <th>الفترة</th>
+                      <th>الفرع</th>
+                      <th>تاريخ الإغلاق</th>
+                      <th>عدد الموظفين</th>
+                      <th>صرف كامل</th>
+                      <th>صرف جزئي</th>
+                      <th>غير مصروف</th>
+                      <th>إجمالي الصافي</th>
+                      <th>المُرحّل</th>
+                      <th>التفاصيل</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredArchivedPeriods.map(({ periodKey, archive, fullyPaidCount, partiallyPaidCount, unpaidCount, carriedForward }) => (
+                      <tr key={periodKey}>
+                        <td>{archive.startDate} — {archive.endDate}</td>
+                        <td>{archive.branch}</td>
+                        <td>{new Date(archive.closedAt).toLocaleString('ar-EG')}</td>
+                        <td>{archive.rows.length}</td>
+                        <td>{fullyPaidCount}</td>
+                        <td>{partiallyPaidCount}</td>
+                        <td>{unpaidCount}</td>
+                        <td><strong>{formatNumber(archive.totalNet)} ج.م</strong></td>
+                        <td>{formatNumber(carriedForward)} ج.م</td>
+                        <td>
+                          <button type="button" className="secondary-button archive-details-button" onClick={() => setSelectedArchiveKey(periodKey)}>
+                            عرض التفاصيل
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredArchivedPeriods.length === 0 && (
+                      <tr><td colSpan={10} className="empty-state">
+                        {archivedPeriods.length === 0 ? 'لا توجد فترات مؤرشفة بعد.' : 'لا توجد فترات مطابقة للبحث.'}
+                      </td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {page === 'audit' && (
+          <div className="content">
+            <div className="card audit-card">
+              <div className="card-header">
+                <div><h2>سجل عمليات النظام</h2><p>يعرض التغييرات وتسجيل الدخول والنسخ الاحتياطية</p></div>
+                <button type="button" className="secondary-button" onClick={() => setAuditRefresh((current) => current + 1)}>
+                  تحديث السجل
+                </button>
+              </div>
+              {auditError && <div className="audit-error">{auditError}</div>}
+              <div className="audit-list">
+                {auditEntries.map((entry) => (
+                  <details className="audit-entry" key={entry.id}>
+                    <summary>
+                      <span className="audit-category">{auditCategoryLabels[entry.category] || entry.category}</span>
+                      <span>{entry.summary}</span>
+                      <span>{entry.actor}</span>
+                      <time dateTime={entry.occurredAt}>{new Date(entry.occurredAt).toLocaleString('ar-EG')}</time>
+                    </summary>
+                    <div className="audit-entry-details">
+                      <strong>{entry.actionLabel}</strong>
+                      {(entry.beforeValue !== null || entry.afterValue !== null) && (
+                        <div className="audit-values">
+                          <div><h3>قبل التغيير</h3><pre>{JSON.stringify(entry.beforeValue, null, 2) || '—'}</pre></div>
+                          <div><h3>بعد التغيير</h3><pre>{JSON.stringify(entry.afterValue, null, 2) || '—'}</pre></div>
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                ))}
+                {auditEntries.length === 0 && !auditError && (
+                  <div className="empty-state">لا توجد عمليات مسجلة حتى الآن.</div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1141,11 +1820,11 @@ function App() {
                 const employee = employees.find((item) =>
                   `${item.name} - ${item.branch}` === employeeName || item.name === employeeName,
                 )
-                const amount = Number(form.get('amount'))
+                const amount = Number(normalizeNumerals(String(form.get('amount') || '')))
                 const date = String(form.get('date'))
                 const notes = String(form.get('notes') || '').trim()
                 const deductionType = String(form.get('deductionType')) as 'فوري' | 'دفعات'
-                const installmentCount = Number(form.get('installmentCount') || 1)
+                const installmentCount = Number(normalizeNumerals(String(form.get('installmentCount') || '1')))
                 const startDeductionDate = String(form.get('startDeductionDate') || date)
                 if (!employee || !Number.isFinite(amount) || amount <= 0 || !date) return
                 if (deductionType === 'دفعات' && (!Number.isFinite(installmentCount) || installmentCount < 2)) return
@@ -1182,7 +1861,7 @@ function App() {
                     ))}
                   </datalist>
                 </label>
-                <label>مبلغ السلفة<input name="amount" type="text" inputMode="decimal" pattern="[0-9]*[.]?[0-9]*" required placeholder="اكتب مبلغ السلفة" /></label>
+                <label>مبلغ السلفة<input name="amount" type="text" inputMode="decimal" pattern="[0-9٠-٩۰-۹]*[.٫]?[0-9٠-٩۰-۹]*" required placeholder="اكتب مبلغ السلفة" /></label>
                 <label>تاريخ السلفة<input name="date" type="date" required /></label>
                 <label>طريقة الخصم
                   <select name="deductionType" required defaultValue="فوري">
@@ -1190,7 +1869,7 @@ function App() {
                     <option>دفعات</option>
                   </select>
                 </label>
-                <label>عدد الدفعات<input name="installmentCount" type="text" inputMode="numeric" pattern="[0-9]*" defaultValue="2" placeholder="اكتب عدد الدفعات" /></label>
+                <label>عدد الدفعات<input name="installmentCount" type="text" inputMode="numeric" pattern="[0-9٠-٩۰-۹]*" defaultValue="2" placeholder="اكتب عدد الدفعات" /></label>
                 <label>تاريخ بدء الخصم<input name="startDeductionDate" type="date" /></label>
                 <label>ملاحظات<input name="notes" placeholder="اختياري" /></label>
                 <button type="submit" className="primary-button adjustment-submit">حفظ السلفة</button>
@@ -1230,6 +1909,156 @@ function App() {
 
         {page === 'settings' && (
           <div className="content">
+            <section className="card manager-account-card">
+              <div className="card-header">
+                <div><h2>حساب مدير النظام</h2><p>عدّل الاسم الظاهر وكلمة مرور تسجيل الدخول</p></div>
+              </div>
+              <form className="settings-form manager-name-form" onSubmit={(event) => void saveManagerName(event)}>
+                <label>
+                  اسم مدير النظام
+                  <input
+                    autoComplete="name"
+                    maxLength={60}
+                    minLength={2}
+                    required
+                    value={managerName}
+                    onChange={(event) => {
+                      setManagerName(event.target.value)
+                      setManagerNameSaved(false)
+                    }}
+                  />
+                </label>
+                {managerNameError && <div className="settings-error" role="alert">{managerNameError}</div>}
+                {managerNameSaved && <div className="settings-success">تم حفظ اسم مدير النظام.</div>}
+                <button type="submit" className="primary-button" disabled={managerNameBusy}>
+                  {managerNameBusy ? 'جارٍ الحفظ...' : 'حفظ الاسم'}
+                </button>
+              </form>
+              <form className="settings-form password-change-form" onSubmit={(event) => void changePassword(event)}>
+                <div className="password-form-heading">
+                  <h3>تغيير كلمة المرور</h3>
+                  <p>سيُطلب تسجيل الدخول مجددًا على الأجهزة الأخرى بعد التغيير.</p>
+                </div>
+                <label>
+                  كلمة المرور الحالية
+                  <input
+                    autoComplete="current-password"
+                    maxLength={128}
+                    required
+                    type="password"
+                    value={currentPassword}
+                    onChange={(event) => {
+                      setCurrentPassword(event.target.value)
+                      setPasswordSaved(false)
+                    }}
+                  />
+                </label>
+                <label>
+                  كلمة المرور الجديدة
+                  <input
+                    autoComplete="new-password"
+                    maxLength={128}
+                    minLength={10}
+                    required
+                    type="password"
+                    value={newPassword}
+                    onChange={(event) => {
+                      setNewPassword(event.target.value)
+                      setPasswordSaved(false)
+                    }}
+                  />
+                  <small>استخدم من 10 إلى 128 حرفًا.</small>
+                </label>
+                <label>
+                  تأكيد كلمة المرور الجديدة
+                  <input
+                    autoComplete="new-password"
+                    maxLength={128}
+                    minLength={10}
+                    required
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(event) => {
+                      setConfirmPassword(event.target.value)
+                      setPasswordSaved(false)
+                    }}
+                  />
+                </label>
+                {passwordError && <div className="settings-error" role="alert">{passwordError}</div>}
+                {passwordSaved && <div className="settings-success">تم تغيير كلمة المرور بنجاح.</div>}
+                <button type="submit" className="primary-button" disabled={passwordBusy}>
+                  {passwordBusy ? 'جارٍ التغيير...' : 'تغيير كلمة المرور'}
+                </button>
+              </form>
+            </section>
+            <section className="card backup-settings-card">
+              <div className="card-header">
+                <div>
+                  <h2>النسخ الاحتياطية</h2>
+                  <p>نسخ محلية تلقائية يوميًا والاحتفاظ بآخر 7 أيام</p>
+                </div>
+                <button type="button" className="secondary-button" disabled={backupBusy} onClick={() => void createBackup()}>
+                  {backupBusy ? 'جارٍ إنشاء النسخة...' : 'إنشاء نسخة الآن'}
+                </button>
+              </div>
+              {backupMessage && <div className="settings-success backup-message">{backupMessage}</div>}
+              {backupError && <div className="import-message backup-message">{backupError}</div>}
+              {backupRestoreError && !backupPreview && <div className="settings-error backup-message" role="alert">{backupRestoreError}</div>}
+              <div className="backup-list">
+                {backupFiles.map((backup) => (
+                  <div className="backup-row" key={backup.name}>
+                    <div className="backup-row-details">
+                      <strong>{new Date(backup.createdAt).toLocaleString('ar-EG')}</strong>
+                      <span>{(backup.size / (1024 * 1024)).toFixed(2)} ميجابايت</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={backupBusy || Boolean(backupPreviewBusy)}
+                      onClick={() => void previewBackup(backup.name)}
+                    >
+                      {backupPreviewBusy === backup.name ? 'جارٍ المعاينة...' : 'معاينة الاستعادة'}
+                    </button>
+                  </div>
+                ))}
+                {backupFiles.length === 0 && !backupError && <p className="empty-state">سيتم إنشاء النسخة الاحتياطية الأولى تلقائيًا.</p>}
+              </div>
+              <p className="backup-local-note">قاعدة البيانات والنسخ محفوظة داخل مجلد data على هذا الجهاز، ولا ترفع إلى خدمة سحابية.</p>
+            </section>
+            {backupPreview && (
+              <div className="modal-backdrop" onMouseDown={() => setBackupPreview(null)}>
+                <section
+                  className="modal backup-restore-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="backup-restore-title"
+                  onMouseDown={(event) => event.stopPropagation()}
+                >
+                  <div className="modal-header">
+                    <div>
+                      <h2 id="backup-restore-title">معاينة استعادة النسخة</h2>
+                      <p>{backupPreview.name}</p>
+                      <p>{new Date(backupPreview.createdAt).toLocaleString('ar-EG')}</p>
+                    </div>
+                    <button type="button" aria-label="إغلاق" onClick={() => setBackupPreview(null)}>×</button>
+                  </div>
+                  <div className="backup-restore-summary">
+                    <div><span>الموظفون</span><strong>{backupPreview.employeeCount}</strong></div>
+                    <div><span>الفروع</span><strong>{backupPreview.branchCount}</strong></div>
+                    <div><span>الفترات المؤرشفة</span><strong>{backupPreview.archiveCount}</strong></div>
+                    <div><span>آخر حفظ للبيانات</span><strong>{new Date(backupPreview.updatedAt).toLocaleString('ar-EG')}</strong></div>
+                  </div>
+                  <p className="backup-restore-warning">ستُستبدل بيانات الرواتب والإعدادات الحالية ببيانات هذه النسخة. سيُنشئ النظام نسخة أمان من البيانات الحالية قبل الاستعادة، ولن يتغير حساب المدير أو سجل التدقيق.</p>
+                  {backupRestoreError && <div className="settings-error" role="alert">{backupRestoreError}</div>}
+                  <div className="modal-actions">
+                    <button type="button" className="secondary-button" disabled={backupRestoreBusy} onClick={() => setBackupPreview(null)}>إلغاء</button>
+                    <button type="button" className="primary-button" disabled={backupRestoreBusy} onClick={() => void restoreBackup()}>
+                      {backupRestoreBusy ? 'جارٍ الاستعادة...' : 'تأكيد الاستعادة'}
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
             <form
               className="card settings-card"
               onSubmit={(event) => {
@@ -1237,29 +2066,39 @@ function App() {
                 const form = new FormData(event.currentTarget)
                 const nextCompanyName = String(form.get('companyName') || '').trim()
                 const nextBranches = branches.map((branch) => branch.trim()).filter(Boolean)
-                const nextWorkHoursPerDay = Number(form.get('workHoursPerDay'))
-                const nextWorkDaysPerMonth = Number(form.get('workDaysPerMonth'))
+                const nextWorkHoursPerDay = Number(normalizeNumerals(String(form.get('workHoursPerDay') || '')))
+                const nextWorkDaysPerMonth = Number(normalizeNumerals(String(form.get('workDaysPerMonth') || '')))
                 if (!nextCompanyName || nextBranches.length === 0) return
-                if (!Number.isFinite(nextWorkHoursPerDay) || nextWorkHoursPerDay <= 0) return
-                if (!Number.isFinite(nextWorkDaysPerMonth) || nextWorkDaysPerMonth <= 0) return
+                if (!Number.isFinite(nextWorkHoursPerDay) || nextWorkHoursPerDay < 1 || nextWorkHoursPerDay > 24 ||
+                  !Number.isInteger(nextWorkHoursPerDay * 4)) {
+                  setSettingsError('ساعات العمل يجب أن تكون من 1 إلى 24 وبزيادة ربع ساعة.')
+                  setSettingsSaved(false)
+                  return
+                }
+                if (!Number.isFinite(nextWorkDaysPerMonth) || nextWorkDaysPerMonth < 1 || nextWorkDaysPerMonth > 31) {
+                  setSettingsError('أيام العمل شهريًا يجب أن تكون من 1 إلى 31.')
+                  setSettingsSaved(false)
+                  return
+                }
                 setCompanyName(nextCompanyName)
                 setBranches(nextBranches)
                 setWorkHoursPerDay(nextWorkHoursPerDay)
                 setWorkDaysPerMonth(nextWorkDaysPerMonth)
+                setSettingsError('')
                 setSettingsSaved(true)
               }}
             >
               <div className="card-header">
-                <div><h2>بيانات الشركة والفروع</h2><p>عرّف اسم الشركة والفروع المتاحة لربط الموظفين</p></div>
+                <div><h2>بيانات الشركة والفروع</h2><p>اسم الشركة يظهر في النظرة العامة ونماذج الطباعة؛ اسم البرنامج ثابت Smart Payroll</p></div>
               </div>
               <div className="settings-form">
                 <label>اسم الشركة<input name="companyName" required defaultValue={companyName} /></label>
                 <div className="work-time-settings">
                   <label>ساعات العمل يوميًا
-                    <input name="workHoursPerDay" type="number" min="1" max="24" step="0.25" required defaultValue={workHoursPerDay} />
+                  <input name="workHoursPerDay" type="text" inputMode="decimal" pattern="[0-9٠-٩۰-۹]*[.٫]?[0-9٠-٩۰-۹]*" required defaultValue={workHoursPerDay} />
                   </label>
                   <label>أيام العمل شهريًا
-                    <input name="workDaysPerMonth" type="number" min="1" max="31" step="1" required defaultValue={workDaysPerMonth} />
+                  <input name="workDaysPerMonth" type="text" inputMode="numeric" pattern="[0-9٠-٩۰-۹]*" required defaultValue={workDaysPerMonth} />
                   </label>
                 </div>
                 <div className="branches-section">
@@ -1268,19 +2107,24 @@ function App() {
                     <button
                       type="button"
                       className="secondary-button add-branch-button"
-                      onClick={() => setBranches((current) => [...current, `فرع جديد ${current.length + 1}`])}
+                      onClick={() => {
+                        const newBranchIndex = branches.length
+                        branchInputToFocus.current = newBranchIndex
+                        setBranches((current) => [...current, ''])
+                      }}
                     >
                       + إضافة فرع
                     </button>
                   </div>
                   <div className="branches-grid">
                     {branches.map((branch, index) => (
-                      <div className="branch-card" key={`${index}-${branch}`}>
+                      <div className="branch-card" key={index}>
                         <label>
                           <span>اسم الفرع</span>
                           <input
                             value={branch}
                             id={`branch-name-${index}`}
+                            placeholder="اكتب اسم الفرع"
                             onChange={(event) => {
                               const value = event.target.value
                               setBranches((current) => current.map((item, itemIndex) => itemIndex === index ? value : item))
@@ -1305,12 +2149,63 @@ function App() {
                   {branches.length === 1 && <small>يجب الاحتفاظ بفرع واحد على الأقل.</small>}
                 </div>
                 {settingsSaved && <div className="settings-success">تم حفظ بيانات الشركة والفروع.</div>}
+                {settingsError && <div className="import-message">{settingsError}</div>}
                 <div className="modal-actions"><button className="primary-button" type="submit">حفظ الإعدادات</button></div>
               </div>
             </form>
           </div>
         )}
       </main>
+
+      {showClosePreview && (
+        <div className="modal-backdrop" onMouseDown={() => setShowClosePreview(false)}>
+          <section className="modal close-preview-modal" role="dialog" aria-modal="true" aria-labelledby="close-preview-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2 id="close-preview-title">معاينة إغلاق فترة المرتبات</h2>
+                <p>{payrollStartDate} — {payrollEndDate} · {selectedPayrollBranch}</p>
+              </div>
+              <button type="button" aria-label="إغلاق" onClick={() => setShowClosePreview(false)}>×</button>
+            </div>
+            <div className="close-preview-summary">
+              <div><span>عدد الموظفين</span><strong>{payrollStatsEmployees.length}</strong></div>
+              <div><span>إجمالي صافي المرتبات</span><strong>{formatNumber(Math.round(netPayroll))} ج.م</strong></div>
+              <div><span>تم صرفه</span><strong>{formatNumber(Math.round(closePreviewStats.totalPaid))} ج.م</strong></div>
+              <div><span>المتبقي المتوقع ترحيله</span><strong>{formatNumber(Math.round(closePreviewStats.totalRemaining))} ج.م</strong></div>
+              <div><span>صرف كامل</span><strong>{closePreviewStats.fullyPaidCount}</strong></div>
+              <div><span>صرف جزئي</span><strong>{closePreviewStats.partiallyPaidCount}</strong></div>
+              <div><span>غير مصروف</span><strong>{closePreviewStats.unpaidCount}</strong></div>
+              <div><span>دون حالة صرف مسجلة</span><strong>{employeesWithoutPaymentStatusCount}</strong></div>
+            </div>
+            {closePeriodErrors.length > 0 && (
+              <div className="close-preview-messages error" role="alert">
+                <strong>تعذر الإغلاق قبل معالجة التالي:</strong>
+                {closePeriodErrors.map((message) => <p key={message}>{message}</p>)}
+              </div>
+            )}
+            {closePeriodWarnings.length > 0 && (
+              <div className="close-preview-messages warning">
+                <strong>مراجعة قبل التأكيد:</strong>
+                {closePeriodWarnings.map((message) => <p key={message}>{message}</p>)}
+              </div>
+            )}
+            <p className="close-preview-warning">سيتم إغلاق الفترة وحفظ لقطة الأرشيف وترحيل المبالغ المتبقية للفترة التالية.</p>
+            <div className="modal-actions">
+              <button type="button" className="secondary-button" onClick={() => setShowClosePreview(false)}>مراجعة البيانات</button>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={closePeriodErrors.length > 0}
+                onClick={() => {
+                  if (closePayrollPeriod()) setShowClosePreview(false)
+                }}
+              >
+                تأكيد الإغلاق والأرشفة
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {showEmployeeModal && (
         <div className="modal-backdrop" onMouseDown={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>
@@ -1324,9 +2219,10 @@ function App() {
                   {branches.map((branch) => <option key={branch}>{branch}</option>)}
                 </select>
               </label>
-              <label>الراتب<input name="salary" required type="number" min="0" defaultValue={editingEmployee?.salary || ''} placeholder="8000" /></label>
-              <label>عدد أيام العمل<input name="workDays" required type="number" min="0" max="31" defaultValue={editingEmployee?.workDays ?? 26} /></label>
+              <label>الراتب<input name="salary" required type="text" inputMode="numeric" pattern="[0-9٠-٩۰-۹]*" defaultValue={editingEmployee?.salary || ''} placeholder="8000" /></label>
+              <label>عدد أيام العمل<input name="workDays" required type="text" inputMode="numeric" pattern="[0-9٠-٩۰-۹]*" defaultValue={editingEmployee?.workDays ?? 26} /></label>
               <label>الملاحظات<textarea name="notes" rows={3} defaultValue={editingEmployee?.notes || ''} placeholder="ملاحظات إضافية للموظف" /></label>
+              {employeeFormError && <div className="import-message">{employeeFormError}</div>}
               <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>إلغاء</button><button className="primary-button" type="submit">{editingEmployee ? 'حفظ التعديلات' : 'إضافة الموظف'}</button></div>
             </form>
           </div>
@@ -1344,9 +2240,10 @@ function App() {
               </div>
             </div>
             <div className="print-preview-report">
-              <h1>{companyName}</h1>
+              <h1>{companyPrintName}</h1>
               <h2>بيان الموظفين</h2>
-              {employeeBranchFilter !== 'الكل' && <p>الفرع: {employeeBranchFilter}</p>}
+              <p>الفرع: {employeeBranchFilter}</p>
+              <p>تاريخ الطباعة: {todayInfo.label}</p>
               {employeeNameSearch && <p>البحث: {employeeNameSearch}</p>}
               <table>
                 <thead>
@@ -1365,6 +2262,7 @@ function App() {
                   {filteredEmployees.length === 0 && <tr><td colSpan={5}>لا توجد نتائج مطابقة</td></tr>}
                 </tbody>
               </table>
+              <PrintSignatures managerName={displayName} />
             </div>
           </div>
         </div>
@@ -1381,9 +2279,9 @@ function App() {
               </div>
             </div>
             <div className="print-preview-report payroll-print-report">
-              <h1>{companyName}</h1>
+              <h1>{companyPrintName}</h1>
               <h2>بيان المرتبات</h2>
-              <p>الفترة من {payrollStartDate} إلى {payrollEndDate}</p>
+              <p>الفترة من {payrollStartDate} إلى {payrollEndDate} · الفرع: {selectedPayrollBranch}</p>
               {(selectedPayrollBranch === 'الكل' ? branches : branches.filter((branch) => branch === selectedPayrollBranch)).map((branch) => {
                 const branchEmployees = employees.filter((employee) => employee.branch === branch)
                 if (branchEmployees.length === 0) return null
@@ -1393,7 +2291,7 @@ function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>رصيد مرحل</th><th>الملاحظات</th>
+                          <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>رصيد مرحل</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>الملاحظات</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1403,11 +2301,11 @@ function App() {
                             <td>{formatNumber(employee.salary)} ج.م</td>
                             <td>{getPayrollWorkDays(employee)}</td>
                             <td>{formatNumber(getPayrollDue(employee))} ج.م</td>
+                            <td>{formatNumber(getCarriedBalance(employee.id))} ج.م</td>
                             <td>{formatNumber(getAdjustmentTotals(employee).extra)} ج.م</td>
                             <td>{formatNumber(getAdvanceTotal(employee))} ج.م</td>
                             <td>{formatNumber(getAdjustmentTotals(employee).deduction)} ج.م</td>
                             <td><strong>{formatNumber(getPayrollNet(employee))} ج.م</strong></td>
-                            <td>{formatNumber(getCarriedBalance(employee.id))} ج.م</td>
                             <td>{employee.notes || '—'}</td>
                           </tr>
                         ))}
@@ -1418,11 +2316,11 @@ function App() {
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م</td>
                           <td>{branchEmployees.reduce((sum, employee) => sum + getPayrollWorkDays(employee), 0)} يومًا</td>
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م</td>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getCarriedBalance(employee.id), 0))} ج.م</td>
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdjustmentTotals(employee).extra, 0))} ج.م</td>
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdvanceTotal(employee), 0))} ج.م</td>
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdjustmentTotals(employee).deduction, 0))} ج.م</td>
                           <td><strong>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getPayrollNet(employee), 0))} ج.م</strong></td>
-                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getCarriedBalance(employee.id), 0))} ج.م</td>
                           <td>—</td>
                         </tr>
                       </tfoot>
@@ -1435,7 +2333,7 @@ function App() {
                 <table>
                   <thead>
                     <tr>
-                      <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>رصيد مرحل</th><th>الملاحظات</th>
+                      <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>رصيد مرحل</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>الملاحظات</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1444,16 +2342,82 @@ function App() {
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + employee.salary, 0))} ج.م</td>
                       <td>{employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollWorkDays(employee), 0)} يومًا</td>
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م</td>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getCarriedBalance(employee.id), 0))} ج.م</td>
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdjustmentTotals(employee).extra, 0))} ج.م</td>
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdvanceTotal(employee), 0))} ج.م</td>
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdjustmentTotals(employee).deduction, 0))} ج.م</td>
                       <td><strong>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollNet(employee), 0))} ج.م</strong></td>
-                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getCarriedBalance(employee.id), 0))} ج.م</td>
                       <td>—</td>
                     </tr>
                   </tbody>
                 </table>
               </section>
+              <PrintSignatures managerName={displayName} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedArchive && selectedArchiveKey && (
+        <div className="print-preview-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setSelectedArchiveKey(null)
+        }}>
+          <div className="print-preview archive-detail-preview" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="print-preview-toolbar">
+              <h2>تفاصيل الفترة المؤرشفة</h2>
+              <div>
+                <button type="button" className="secondary-button" onClick={() => setSelectedArchiveKey(null)}>إغلاق</button>
+                <button type="button" className="primary-button" onClick={() => window.print()}>طباعة</button>
+              </div>
+            </div>
+            <div className="print-preview-report payroll-print-report">
+              <h1>{companyPrintName}</h1>
+              <h2>بيان مرتبات مؤرشف</h2>
+              <p>الفترة من {selectedArchive.startDate} إلى {selectedArchive.endDate} — الفرع: {selectedArchive.branch}</p>
+              <p>تاريخ الإغلاق: {new Date(selectedArchive.closedAt).toLocaleString('ar-EG')}</p>
+              <table className="archive-detail-table">
+                <thead>
+                  <tr>
+                    <th>الموظف</th><th>الفرع</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th>
+                    <th>رصيد مرحل</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th>
+                    <th>صافي الراتب</th><th>المصروف</th><th>الحالة</th><th>المتبقي</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedArchive.rows.map((row) => {
+                    const carriedBalance = row.carriedBalance ??
+                      Math.max(row.net - row.due + row.advance + row.deduction, 0)
+                    return (
+                      <tr key={row.employeeId}>
+                        <td>{row.name}</td>
+                        <td>{row.branch}</td>
+                        <td>{formatNumber(row.salary)} ج.م</td>
+                        <td>{row.workDays}</td>
+                        <td>{formatNumber(row.due)} ج.م</td>
+                        <td>{formatNumber(carriedBalance)} ج.م</td>
+                        <td>{formatNumber(row.extra)} ج.م</td>
+                        <td>{formatNumber(row.advance)} ج.م</td>
+                        <td>{formatNumber(row.deduction)} ج.م</td>
+                        <td>{formatNumber(row.net)} ج.م</td>
+                        <td>{formatNumber(row.paidAmount)} ج.م</td>
+                        <td>{row.paymentStatus}</td>
+                        <td>{formatNumber(row.remaining)} ج.م</td>
+                      </tr>
+                    )
+                  })}
+                  {selectedArchive.rows.length === 0 && <tr><td colSpan={13}>لا توجد تفاصيل لهذه الفترة.</td></tr>}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th colSpan={9}>إجمالي صافي الفترة</th>
+                    <th>{formatNumber(selectedArchive.totalNet)} ج.م</th>
+                    <th>{formatNumber(selectedArchive.rows.reduce((total, row) => total + row.paidAmount, 0))} ج.م</th>
+                    <th>—</th>
+                    <th>{formatNumber(selectedArchive.rows.reduce((total, row) => total + row.remaining, 0))} ج.م</th>
+                  </tr>
+                </tfoot>
+              </table>
+                <PrintSignatures managerName={displayName} />
             </div>
           </div>
         </div>
@@ -1461,12 +2425,21 @@ function App() {
     </div>
   )
 }
-
 function StatCard({ label, value, detail, icon, tone }: { label: string; value: string; detail: string; icon: string; tone: string }) {
   return (
     <div className="card stat-card">
       <div className={`stat-icon ${tone}`}>{icon}</div>
       <div><p>{label}</p><strong>{value}</strong><span>{detail}</span></div>
+    </div>
+  )
+}
+
+function PrintSignatures({ managerName }: { managerName: string }) {
+  return (
+    <div className="print-signatures">
+      <div><span>إعداد</span><strong>{managerName}</strong><i /></div>
+      <div><span>مراجعة</span><i /></div>
+      <div><span>اعتماد</span><i /></div>
     </div>
   )
 }
@@ -1582,17 +2555,3 @@ function AttendanceTable({
     </div>
   )
 }
-
-function LeaveRequest({ name, type, dates, status, full = false }: { name: string; type: string; dates: string; status: string; full?: boolean }) {
-  return (
-    <div className={full ? 'leave-request full' : 'leave-request'}>
-      <div className="avatar">{name.slice(0, 2)}</div>
-      <div className="leave-name"><strong>{name}</strong><span>{type}</span></div>
-      <span className="leave-dates">{dates}</span>
-      {full && <StatusBadge status={status} />}
-      {status === 'قيد الانتظار' && <div className="leave-actions"><button title="رفض">×</button><button title="قبول">✓</button></div>}
-    </div>
-  )
-}
-
-export default App
