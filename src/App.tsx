@@ -38,6 +38,17 @@ function formatNumber(value: number) {
   return new Intl.NumberFormat('ar-EG').format(value)
 }
 
+function getDateRange(startDate: string, endDate: string) {
+  const start = new Date(`${startDate}T00:00:00`)
+  const end = new Date(`${endDate}T00:00:00`)
+  const dates: Date[] = []
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return dates
+  for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
+    dates.push(new Date(date))
+  }
+  return dates
+}
+
 function toLocalDateKey(date: Date) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -90,6 +101,7 @@ function App() {
       return {}
     }
   })
+  const [attendanceImportMessage, setAttendanceImportMessage] = useState('')
 
   useEffect(() => {
     localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
@@ -171,6 +183,73 @@ function App() {
       ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'الراتب'],
       ...employees.map((employee) => [employee.id, employee.name, employee.branch, employee.salary]),
     ])
+  }
+
+  const exportAttendance = () => {
+    const dates = getDateRange(attendanceStartDate, attendanceEndDate)
+    const branchEmployees = employees.filter((employee) => employee.branch === attendanceBranch)
+    const rows: (string | number)[][] = [
+      ['كود الموظف', 'اسم الموظف', 'اسم الفرع', 'من تاريخ', 'إلى تاريخ', ...dates.map((date) => toLocalDateKey(date))],
+      ...branchEmployees.map((employee) => [
+        employee.id,
+        employee.name,
+        employee.branch,
+        attendanceStartDate,
+        attendanceEndDate,
+        ...dates.map((date) => attendanceRecords[`${employee.id}-${toLocalDateKey(date)}`] ? 'حضور' : 'غائب'),
+      ]),
+    ]
+    downloadExcelFile(`attendance-${attendanceBranch}-${attendanceStartDate}-${attendanceEndDate}.csv`, rows)
+  }
+
+  const importAttendance = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const text = await file.text()
+    const lines = text.replace(/^\ufeff/, '').split(/\r?\n/).filter((line) => line.trim())
+    if (lines.length < 2) {
+      setAttendanceImportMessage('لا توجد بيانات حضور في الملف.')
+      event.target.value = ''
+      return
+    }
+
+    const header = parseCsvLine(lines[0])
+    const codeIndex = header.findIndex((value) => value.includes('كود الموظف'))
+    const nameIndex = header.findIndex((value) => value.includes('اسم الموظف'))
+    const branchIndex = header.findIndex((value) => value.includes('اسم الفرع'))
+    const startIndex = header.findIndex((value) => value.includes('من تاريخ'))
+    const endIndex = header.findIndex((value) => value.includes('إلى تاريخ'))
+    if ([codeIndex, nameIndex, branchIndex, startIndex, endIndex].some((index) => index < 0)) {
+      setAttendanceImportMessage('تأكد أن الملف مطابق لنموذج تصدير الحضور.')
+      event.target.value = ''
+      return
+    }
+
+    const firstValues = parseCsvLine(lines[1])
+    const importedBranch = firstValues[branchIndex]?.trim()
+    const importedStart = firstValues[startIndex]?.trim()
+    const importedEnd = firstValues[endIndex]?.trim()
+    if (importedBranch) setAttendanceBranch(importedBranch)
+    if (importedStart) setAttendanceStartDate(importedStart)
+    if (importedEnd) setAttendanceEndDate(importedEnd)
+
+    const dateColumns = header.slice(5)
+    const nextRecords: Record<string, boolean> = {}
+    lines.slice(1).forEach((line) => {
+      const values = parseCsvLine(line)
+      const code = values[codeIndex]?.trim()
+      if (!code) return
+      const employee = employees.find((item) => String(item.id) === code)
+      if (!employee) return
+      dateColumns.forEach((date, columnIndex) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          nextRecords[`${employee.id}-${date}`] = values[5 + columnIndex]?.trim() === 'حضور'
+        }
+      })
+    })
+    setAttendanceRecords(nextRecords)
+    setAttendanceImportMessage(`تم استيراد بيان الحضور لـ ${lines.length - 1} موظفًا بنجاح.`)
+    event.target.value = ''
   }
 
   const downloadTemplate = () => {
@@ -411,7 +490,15 @@ function App() {
                   onChange={(event) => setAttendanceEndDate(event.target.value)}
                 />
               </div>
+              <div className="attendance-actions">
+                <button type="button" className="secondary-button" onClick={exportAttendance}>↓ تصدير البيان Excel</button>
+                <label className="secondary-button import-button">
+                  ↑ إعادة رفع البيان
+                  <input type="file" accept=".csv,text/csv" onChange={importAttendance} />
+                </label>
+              </div>
             </div>
+            {attendanceImportMessage && <div className="import-message">{attendanceImportMessage}</div>}
 
             <AttendanceTable
               employees={employees.filter((employee) => employee.branch === attendanceBranch)}
