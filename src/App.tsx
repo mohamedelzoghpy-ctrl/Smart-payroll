@@ -1,0 +1,321 @@
+import { useMemo, useState } from 'react'
+import './App.css'
+
+type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'payroll'
+
+type Employee = {
+  id: number
+  name: string
+  role: string
+  department: string
+  salary: number
+  status: 'نشط' | 'إجازة'
+  initials: string
+}
+
+const employeesSeed: Employee[] = [
+  { id: 1, name: 'أحمد محمد', role: 'مصمم واجهات', department: 'التكنولوجيا', salary: 12500, status: 'نشط', initials: 'أم' },
+  { id: 2, name: 'سارة علي', role: 'محلل أعمال', department: 'المبيعات', salary: 9800, status: 'نشط', initials: 'سع' },
+  { id: 3, name: 'محمود حسن', role: 'مدير حسابات', department: 'المالية', salary: 14500, status: 'إجازة', initials: 'مح' },
+  { id: 4, name: 'نور خالد', role: 'مطور برمجيات', department: 'التكنولوجيا', salary: 13200, status: 'نشط', initials: 'نخ' },
+  { id: 5, name: 'يوسف إبراهيم', role: 'مسؤول موارد بشرية', department: 'الموارد البشرية', salary: 11000, status: 'نشط', initials: 'يإ' },
+]
+
+const navItems: { id: Page; label: string; icon: string }[] = [
+  { id: 'overview', label: 'نظرة عامة', icon: '▦' },
+  { id: 'employees', label: 'الموظفون', icon: '♙' },
+  { id: 'attendance', label: 'الحضور والانصراف', icon: '◷' },
+  { id: 'leaves', label: 'الإجازات والأذونات', icon: '☼' },
+  { id: 'payroll', label: 'المرتبات', icon: '₪' },
+]
+
+function formatNumber(value: number) {
+  return new Intl.NumberFormat('ar-EG').format(value)
+}
+
+function App() {
+  const [page, setPage] = useState<Page>('overview')
+  const [employees, setEmployees] = useState<Employee[]>(employeesSeed)
+  const [search, setSearch] = useState('')
+  const [showEmployeeModal, setShowEmployeeModal] = useState(false)
+  const [leaveStatus, setLeaveStatus] = useState<'all' | 'قيد الانتظار' | 'مقبولة' | 'مرفوضة'>('all')
+
+  const filteredEmployees = useMemo(
+    () => employees.filter((employee) => `${employee.name} ${employee.role} ${employee.department}`.includes(search)),
+    [employees, search],
+  )
+
+  const netPayroll = useMemo(
+    () => employees.reduce((total, employee) => total + employee.salary - employee.salary * 0.08, 0),
+    [employees],
+  )
+
+  const addEmployee = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const name = String(form.get('name') || '').trim()
+    if (!name) return
+    const role = String(form.get('role') || 'موظف')
+    const department = String(form.get('department') || 'عام')
+    const salary = Number(form.get('salary') || 0)
+    setEmployees((current) => [
+      ...current,
+      { id: Date.now(), name, role, department, salary, status: 'نشط', initials: name.slice(0, 2) },
+    ])
+    event.currentTarget.reset()
+    setShowEmployeeModal(false)
+  }
+
+  return (
+    <div className="app-shell" dir="rtl">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">SP</div>
+          <div>
+            <strong>Smart Payroll</strong>
+            <span>نظام الموارد البشرية</span>
+          </div>
+        </div>
+
+        <nav>
+          {navItems.map((item) => (
+            <button className={page === item.id ? 'nav-item active' : 'nav-item'} key={item.id} onClick={() => setPage(item.id)}>
+              <span className="nav-icon">{item.icon}</span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="avatar small">م ع</div>
+          <div>
+            <strong>محمد عزام</strong>
+            <span>مدير النظام</span>
+          </div>
+          <button className="icon-button" title="الإعدادات">⚙</button>
+        </div>
+      </aside>
+
+      <main className="main">
+        <header className="topbar">
+          <div>
+            <p className="eyebrow">شهر ديسمبر 2026</p>
+            <h1>{navItems.find((item) => item.id === page)?.label}</h1>
+          </div>
+          <div className="topbar-actions">
+            <label className="search">
+              <span>⌕</span>
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث..." />
+            </label>
+            <button className="icon-button notification" title="الإشعارات">♢</button>
+          </div>
+        </header>
+
+        {page === 'overview' && (
+          <div className="content">
+            <section className="stats-grid">
+              <StatCard label="إجمالي الموظفين" value={String(employees.length)} detail="+2 هذا الشهر" icon="♙" tone="violet" />
+              <StatCard label="حاضرون اليوم" value="42" detail="من أصل 45 موظف" icon="✓" tone="green" />
+              <StatCard label="طلبات الإجازة" value="7" detail="3 بانتظار الموافقة" icon="☼" tone="orange" />
+              <StatCard label="صافي الرواتب" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="عن شهر ديسمبر" icon="₪" tone="blue" />
+            </section>
+
+            <section className="dashboard-grid">
+              <div className="card payroll-chart">
+                <div className="card-header">
+                  <div><h2>تطور الرواتب</h2><p>مقارنة الأشهر الستة الأخيرة</p></div>
+                  <button className="select-button">آخر 6 أشهر⌄</button>
+                </div>
+                <div className="chart">
+                  {[58, 68, 63, 75, 71, 88].map((height, index) => (
+                    <div className="bar-column" key={index}>
+                      <div className="bar-track"><div className="bar" style={{ height: `${height}%` }} /></div>
+                      <span>{['يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'][index]}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="card attendance-card">
+                <div className="card-header"><div><h2>حالة الحضور اليوم</h2><p>آخر تحديث منذ دقيقة</p></div></div>
+                <div className="donut">
+                  <div className="donut-center"><strong>93%</strong><span>حضور</span></div>
+                </div>
+                <div className="attendance-legend">
+                  <span><i className="dot green" />حاضر <strong>42</strong></span>
+                  <span><i className="dot orange" />متأخر <strong>3</strong></span>
+                  <span><i className="dot red" />غائب <strong>2</strong></span>
+                </div>
+              </div>
+
+              <div className="card recent-card">
+                <div className="card-header">
+                  <div><h2>أحدث الموظفين</h2><p>المضافون حديثًا</p></div>
+                  <button className="link-button" onClick={() => setPage('employees')}>عرض الكل</button>
+                </div>
+                <div className="employee-table compact">
+                  {employees.slice(-4).reverse().map((employee) => (
+                    <EmployeeRow employee={employee} key={employee.id} />
+                  ))}
+                </div>
+              </div>
+
+              <div className="card leaves-card">
+                <div className="card-header">
+                  <div><h2>طلبات الإجازة</h2><p>تحتاج إلى مراجعتك</p></div>
+                  <button className="link-button" onClick={() => setPage('leaves')}>عرض الكل</button>
+                </div>
+                <LeaveRequest name="سارة علي" type="إجازة سنوية" dates="16 - 18 ديسمبر" status="قيد الانتظار" />
+                <LeaveRequest name="يوسف إبراهيم" type=" إذن شخصي" dates="15 ديسمبر، ساعتان" status="قيد الانتظار" />
+              </div>
+            </section>
+          </div>
+        )}
+
+        {page === 'employees' && (
+          <div className="content">
+            <div className="page-actions">
+              <button className="primary-button" onClick={() => setShowEmployeeModal(true)}>+ إضافة موظف</button>
+            </div>
+            <div className="card employee-table-card">
+              <div className="table-header">
+                <span>الموظف</span><span>القسم</span><span>الراتب الأساسي</span><span>الحالة</span><span />
+              </div>
+              {filteredEmployees.map((employee) => <EmployeeRow employee={employee} key={employee.id} full />)}
+              {filteredEmployees.length === 0 && <div className="empty-state">لا توجد نتائج مطابقة للبحث</div>}
+            </div>
+          </div>
+        )}
+
+        {page === 'attendance' && (
+          <div className="content">
+            <section className="stats-grid">
+              <StatCard label="حاضرون" value="42" detail="93% من الموظفين" icon="✓" tone="green" />
+              <StatCard label="متأخرون" value="3" detail="أقل من ساعة" icon="◷" tone="orange" />
+              <StatCard label="غائبون" value="2" detail="يحتاجون مراجعة" icon="!" tone="red" />
+            </section>
+            <div className="card employee-table-card">
+              <div className="table-header"><span>الموظف</span><span>الحضور</span><span>الانصراف</span><span>ساعات العمل</span><span>الحالة</span></div>
+              {employees.map((employee, index) => (
+                <div className="table-row full" key={employee.id}>
+                  <EmployeeIdentity employee={employee} />
+                  <span>{index % 4 === 3 ? '—' : '09:0' + index}</span>
+                  <span>{index % 4 === 3 ? '—' : '17:0' + index}</span>
+                  <span>{index % 4 === 3 ? '—' : '8 ساعات'}</span>
+                  <span><StatusBadge status={index % 4 === 3 ? 'غائب' : 'حاضر'} /></span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {page === 'leaves' && (
+          <div className="content">
+            <div className="filter-row">
+              {(['all', 'قيد الانتظار', 'مقبولة', 'مرفوضة'] as const).map((status) => (
+                <button key={status} className={leaveStatus === status ? 'filter active' : 'filter'} onClick={() => setLeaveStatus(status)}>
+                  {status === 'all' ? 'الكل' : status}
+                </button>
+              ))}
+            </div>
+            <div className="card leaves-list">
+              <LeaveRequest name="سارة علي" type="إجازة سنوية" dates="16 - 18 ديسمبر" status="قيد الانتظار" full />
+              <LeaveRequest name="محمود حسن" type="إجازة مرضية" dates="12 - 13 ديسمبر" status="مقبولة" full />
+              <LeaveRequest name="أحمد محمد" type="إذن شخصي" dates="14 ديسمبر، ساعتان" status="مرفوضة" full />
+              <LeaveRequest name="نور خالد" type="إجازة سنوية" dates="20 - 22 ديسمبر" status="قيد الانتظار" full />
+            </div>
+          </div>
+        )}
+
+        {page === 'payroll' && (
+          <div className="content">
+            <section className="stats-grid">
+              <StatCard label="إجمالي الأساسي" value={`${formatNumber(employees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م`} detail="الرواتب الأساسية" icon="₪" tone="blue" />
+              <StatCard label="البدلات والمكافآت" value="18,250 ج.م" detail="عن الشهر الحالي" icon="+" tone="green" />
+              <StatCard label="الخصومات" value="12,680 ج.م" detail="ضرائب وتأمينات وسلف" icon="−" tone="orange" />
+              <StatCard label="الصافي للدفع" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="جاهز للمراجعة" icon="✓" tone="violet" />
+            </section>
+            <div className="card employee-table-card">
+              <div className="table-header"><span>الموظف</span><span>الأساسي</span><span>البدلات</span><span>الخصومات</span><span>الصافي</span></div>
+              {employees.map((employee) => (
+                <div className="table-row full" key={employee.id}>
+                  <EmployeeIdentity employee={employee} />
+                  <span>{formatNumber(employee.salary)} ج.م</span>
+                  <span>{formatNumber(Math.round(employee.salary * 0.12))} ج.م</span>
+                  <span>{formatNumber(Math.round(employee.salary * 0.08))} ج.م</span>
+                  <strong>{formatNumber(Math.round(employee.salary * 1.04))} ج.م</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {showEmployeeModal && (
+        <div className="modal-backdrop" onMouseDown={() => setShowEmployeeModal(false)}>
+          <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><h2>إضافة موظف جديد</h2><p>أدخل بيانات الموظف الأساسية</p></div><button onClick={() => setShowEmployeeModal(false)}>×</button></div>
+            <form onSubmit={addEmployee}>
+              <label>اسم الموظف<input name="name" required placeholder="مثال: ليلى أحمد" /></label>
+              <label>المسمى الوظيفي<input name="role" required placeholder="مثال: محاسب" /></label>
+              <label>القسم<select name="department"><option>التكنولوجيا</option><option>المالية</option><option>المبيعات</option><option>الموارد البشرية</option><option>عام</option></select></label>
+              <label>الراتب الأساسي<input name="salary" required type="number" min="0" placeholder="8000" /></label>
+              <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowEmployeeModal(false)}>إلغاء</button><button className="primary-button" type="submit">إضافة الموظف</button></div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function StatCard({ label, value, detail, icon, tone }: { label: string; value: string; detail: string; icon: string; tone: string }) {
+  return (
+    <div className="card stat-card">
+      <div className={`stat-icon ${tone}`}>{icon}</div>
+      <div><p>{label}</p><strong>{value}</strong><span>{detail}</span></div>
+    </div>
+  )
+}
+
+function EmployeeIdentity({ employee }: { employee: Employee }) {
+  return (
+    <div className="employee-identity">
+      <div className="avatar">{employee.initials}</div>
+      <div><strong>{employee.name}</strong><span>{employee.role}</span></div>
+    </div>
+  )
+}
+
+function EmployeeRow({ employee, full = false }: { employee: Employee; full?: boolean }) {
+  return (
+    <div className={full ? 'table-row full' : 'table-row compact'}>
+      <EmployeeIdentity employee={employee} />
+      {full && <>
+        <span>{employee.department}</span>
+        <span>{formatNumber(employee.salary)} ج.م</span>
+        <StatusBadge status={employee.status} />
+        <button className="more-button">•••</button>
+      </>}
+    </div>
+  )
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const tone = status === 'نشط' || status === 'مقبولة' || status === 'حاضر' ? 'green' : status === 'قيد الانتظار' || status === 'إجازة' ? 'orange' : 'red'
+  return <span className={`status-badge ${tone}`}>{status}</span>
+}
+
+function LeaveRequest({ name, type, dates, status, full = false }: { name: string; type: string; dates: string; status: string; full?: boolean }) {
+  return (
+    <div className={full ? 'leave-request full' : 'leave-request'}>
+      <div className="avatar">{name.slice(0, 2)}</div>
+      <div className="leave-name"><strong>{name}</strong><span>{type}</span></div>
+      <span className="leave-dates">{dates}</span>
+      {full && <StatusBadge status={status} />}
+      {status === 'قيد الانتظار' && <div className="leave-actions"><button title="رفض">×</button><button title="قبول">✓</button></div>}
+    </div>
+  )
+}
+
+export default App
