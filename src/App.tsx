@@ -38,11 +38,14 @@ function formatNumber(value: number) {
 }
 
 function getEmployeeDue(employee: Employee) {
-  return Math.round(employee.salary * Math.min(employee.workDays, 26) / 26)
+  const workDays = Number.isFinite(employee.workDays) ? employee.workDays : 26
+  return Math.round(employee.salary * Math.min(Math.max(workDays, 0), 26) / 26)
 }
 
 function getEmployeeNet(employee: Employee) {
-  return getEmployeeDue(employee) - employee.advances - employee.deductions
+  const advances = Number.isFinite(employee.advances) ? employee.advances : 0
+  const deductions = Number.isFinite(employee.deductions) ? employee.deductions : 0
+  return getEmployeeDue(employee) - advances - deductions
 }
 
 function App() {
@@ -140,7 +143,7 @@ function App() {
   const exportEmployees = () => {
     downloadExcelFile('employees.csv', [
       ['الاسم', 'القسم', 'الفرع', 'الراتب', 'عدد أيام العمل', 'السلف', 'الخصومات'],
-      ...employees.map((employee) => [employee.name, employee.department, employee.branch, employee.salary, employee.workDays, employee.advances, employee.deductions]),
+      ...employees.map((employee) => [employee.name, employee.department, employee.branch, employee.salary, Number.isFinite(employee.workDays) ? employee.workDays : 26, Number.isFinite(employee.advances) ? employee.advances : 0, Number.isFinite(employee.deductions) ? employee.deductions : 0]),
     ])
   }
 
@@ -400,7 +403,7 @@ function App() {
             <section className="stats-grid">
               <StatCard label="إجمالي الأساسي" value={`${formatNumber(employees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م`} detail="الرواتب الأساسية" icon="₪" tone="blue" />
               <StatCard label="المستحقات" value={`${formatNumber(employees.reduce((sum, employee) => sum + getEmployeeDue(employee), 0))} ج.م`} detail="بعد احتساب أيام العمل" icon="+" tone="green" />
-              <StatCard label="السلف والخصومات" value={`${formatNumber(employees.reduce((sum, employee) => sum + employee.advances + employee.deductions, 0))} ج.م`} detail="إجمالي الاستقطاعات" icon="−" tone="orange" />
+              <StatCard label="السلف والخصومات" value={`${formatNumber(employees.reduce((sum, employee) => sum + (Number.isFinite(employee.advances) ? employee.advances : 0) + (Number.isFinite(employee.deductions) ? employee.deductions : 0), 0))} ج.م`} detail="إجمالي الاستقطاعات" icon="−" tone="orange" />
               <StatCard label="الصافي للدفع" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="جاهز للمراجعة" icon="✓" tone="violet" />
             </section>
             <div className="payroll-filter">
@@ -437,10 +440,10 @@ function App() {
                         <div className="table-row full" key={employee.id}>
                           <EmployeeIdentity employee={employee} />
                           <span>{formatNumber(employee.salary)} ج.م</span>
-                          <span>{employee.workDays} يومًا</span>
+                          <span>{Number.isFinite(employee.workDays) ? employee.workDays : 26} يومًا</span>
                           <span>{formatNumber(getEmployeeDue(employee))} ج.م</span>
-                          <span>{formatNumber(employee.advances)} ج.م</span>
-                          <span>{formatNumber(employee.deductions)} ج.م</span>
+                          <span>{formatNumber(Number.isFinite(employee.advances) ? employee.advances : 0)} ج.م</span>
+                          <span>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</span>
                           <strong>{formatNumber(getEmployeeNet(employee))} ج.م</strong>
                         </div>
                       ))}
