@@ -432,6 +432,7 @@ function App() {
                           <span>اسم الفرع</span>
                           <input
                             value={branch}
+                            id={`branch-name-${index}`}
                             onChange={(event) => {
                               const value = event.target.value
                               setBranches((current) => current.map((item, itemIndex) => itemIndex === index ? value : item))
@@ -440,12 +441,15 @@ function App() {
                         </label>
                         <button
                           type="button"
-                          className="remove-branch-button"
-                          title="حذف الفرع"
-                          disabled={branches.length === 1}
-                          onClick={() => setBranches((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                          className="edit-branch-button"
+                          title="تعديل الفرع"
+                          onClick={() => {
+                            const input = document.getElementById(`branch-name-${index}`) as HTMLInputElement | null
+                            input?.focus()
+                            input?.select()
+                          }}
                         >
-                          ×
+                          ✎
                         </button>
                       </div>
                     ))}
