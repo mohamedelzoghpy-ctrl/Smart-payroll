@@ -901,7 +901,7 @@ function App() {
                     ))}
                   </datalist>
                 </label>
-                <label>مبلغ السلفة<input name="amount" type="number" min="1" required placeholder="1000" /></label>
+                <label>مبلغ السلفة<input name="amount" type="text" inputMode="decimal" pattern="[0-9]*[.]?[0-9]*" required placeholder="اكتب مبلغ السلفة" /></label>
                 <label>تاريخ السلفة<input name="date" type="date" required /></label>
                 <label>طريقة الخصم
                   <select name="deductionType" required defaultValue="فوري">
