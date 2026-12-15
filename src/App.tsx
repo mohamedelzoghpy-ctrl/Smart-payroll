@@ -6,7 +6,6 @@ type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'payroll' | 'se
 type Employee = {
   id: number
   name: string
-  role: string
   department: string
   branch: string
   salary: number
@@ -15,11 +14,11 @@ type Employee = {
 }
 
 const employeesSeed: Employee[] = [
-  { id: 1, name: 'أحمد محمد', role: 'مصمم واجهات', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, status: 'نشط', initials: 'أم' },
-  { id: 2, name: 'سارة علي', role: 'محلل أعمال', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, status: 'نشط', initials: 'سع' },
-  { id: 3, name: 'محمود حسن', role: 'مدير حسابات', department: 'المالية', branch: 'فرع الجيزة', salary: 14500, status: 'إجازة', initials: 'مح' },
-  { id: 4, name: 'نور خالد', role: 'مطور برمجيات', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 13200, status: 'نشط', initials: 'نخ' },
-  { id: 5, name: 'يوسف إبراهيم', role: 'مسؤول موارد بشرية', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, status: 'نشط', initials: 'يإ' },
+  { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, status: 'نشط', initials: 'أم' },
+  { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, status: 'نشط', initials: 'سع' },
+  { id: 3, name: 'محمود حسن', department: 'المالية', branch: 'فرع الجيزة', salary: 14500, status: 'إجازة', initials: 'مح' },
+  { id: 4, name: 'نور خالد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 13200, status: 'نشط', initials: 'نخ' },
+  { id: 5, name: 'يوسف إبراهيم', department: 'الموارد البشرية', branch: 'فرع الإسكندرية', salary: 11000, status: 'نشط', initials: 'يإ' },
 ]
 
 const navItems: { id: Page; label: string; icon: string }[] = [
@@ -65,7 +64,7 @@ function App() {
   }, [branches])
 
   const filteredEmployees = useMemo(
-    () => employees.filter((employee) => `${employee.name} ${employee.role} ${employee.department} ${employee.branch}`.includes(search)),
+    () => employees.filter((employee) => `${employee.name} ${employee.department} ${employee.branch}`.includes(search)),
     [employees, search],
   )
 
@@ -79,18 +78,17 @@ function App() {
     const form = new FormData(event.currentTarget)
     const name = String(form.get('name') || '').trim()
     if (!name) return
-    const role = String(form.get('role') || 'موظف')
     const department = String(form.get('department') || 'عام')
     const branch = String(form.get('branch') || branches[0] || 'الفرع الرئيسي')
     const salary = Number(form.get('salary') || 0)
     if (editingEmployee) {
       setEmployees((current) => current.map((employee) => employee.id === editingEmployee.id
-        ? { ...employee, name, role, department, branch, salary, initials: name.slice(0, 2) }
+        ? { ...employee, name, department, branch, salary, initials: name.slice(0, 2) }
         : employee))
     } else {
       setEmployees((current) => [
         ...current,
-        { id: Date.now(), name, role, department, branch, salary, status: 'نشط', initials: name.slice(0, 2) },
+        { id: Date.now(), name, department, branch, salary, status: 'نشط', initials: name.slice(0, 2) },
       ])
     }
     event.currentTarget.reset()
@@ -126,15 +124,15 @@ function App() {
 
   const exportEmployees = () => {
     downloadExcelFile('employees.csv', [
-      ['الاسم', 'المسمى الوظيفي', 'القسم', 'الفرع', 'الراتب الأساسي'],
-      ...employees.map((employee) => [employee.name, employee.role, employee.department, employee.branch, employee.salary]),
+      ['الاسم', 'القسم', 'الفرع', 'الراتب الأساسي'],
+      ...employees.map((employee) => [employee.name, employee.department, employee.branch, employee.salary]),
     ])
   }
 
   const downloadTemplate = () => {
     downloadExcelFile('employees-template.csv', [
-      ['الاسم', 'المسمى الوظيفي', 'القسم', 'الفرع', 'الراتب الأساسي'],
-      ['مثال: ليلى أحمد', 'محاسب', 'المالية', branches[0] || 'الفرع الرئيسي', 8000],
+      ['الاسم', 'القسم', 'الفرع', 'الراتب الأساسي'],
+      ['مثال: ليلى أحمد', 'المالية', branches[0] || 'الفرع الرئيسي', 8000],
     ])
   }
 
@@ -169,11 +167,10 @@ function App() {
     }
     const header = parseCsvLine(lines[0])
     const nameIndex = header.findIndex((value) => value.includes('الاسم'))
-    const roleIndex = header.findIndex((value) => value.includes('المسمى'))
     const departmentIndex = header.findIndex((value) => value.includes('القسم'))
     const branchIndex = header.findIndex((value) => value.includes('الفرع'))
     const salaryIndex = header.findIndex((value) => value.includes('الراتب'))
-    if ([nameIndex, roleIndex, departmentIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
+    if ([nameIndex, departmentIndex, branchIndex, salaryIndex].some((index) => index < 0)) {
       setImportMessage('تأكد أن عنوان الأعمدة يطابق قالب الموظفين.')
       event.target.value = ''
       return
@@ -186,7 +183,6 @@ function App() {
       return {
         id: Date.now() + index,
         name,
-        role: values[roleIndex]?.trim() || 'موظف',
         department: values[departmentIndex]?.trim() || 'عام',
         branch: values[branchIndex]?.trim() || branches[0] || 'الفرع الرئيسي',
         salary: Number.isFinite(salary) ? salary : 0,
@@ -445,7 +441,6 @@ function App() {
             <div className="modal-header"><div><h2>{editingEmployee ? 'تعديل بيانات الموظف' : 'إضافة موظف جديد'}</h2><p>{editingEmployee ? 'حدّث بيانات الموظف وربطه بالفرع' : 'أدخل بيانات الموظف الأساسية'}</p></div><button onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>×</button></div>
             <form onSubmit={addEmployee}>
               <label>اسم الموظف<input name="name" required defaultValue={editingEmployee?.name || ''} placeholder="مثال: ليلى أحمد" /></label>
-              <label>المسمى الوظيفي<input name="role" required defaultValue={editingEmployee?.role || ''} placeholder="مثال: محاسب" /></label>
               <label>القسم<select name="department" defaultValue={editingEmployee?.department || 'التكنولوجيا'}><option>التكنولوجيا</option><option>المالية</option><option>المبيعات</option><option>الموارد البشرية</option><option>عام</option></select></label>
               <label>الفرع
                 <select name="branch" required defaultValue={editingEmployee?.branch || branches[0]}>
@@ -475,7 +470,7 @@ function EmployeeIdentity({ employee }: { employee: Employee }) {
   return (
     <div className="employee-identity">
       <div className="avatar">{employee.initials}</div>
-      <div><strong>{employee.name}</strong><span>{employee.role}</span></div>
+      <div><strong>{employee.name}</strong><span>{employee.department}</span></div>
     </div>
   )
 }
