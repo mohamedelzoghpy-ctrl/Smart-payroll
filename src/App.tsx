@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
-type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'payroll'
+type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'payroll' | 'settings'
 
 type Employee = {
   id: number
@@ -28,6 +28,7 @@ const navItems: { id: Page; label: string; icon: string }[] = [
   { id: 'attendance', label: 'الحضور والانصراف', icon: '◷' },
   { id: 'leaves', label: 'الإجازات والأذونات', icon: '☼' },
   { id: 'payroll', label: 'المرتبات', icon: '₪' },
+  { id: 'settings', label: 'الإعدادات', icon: '⚙' },
 ]
 
 function formatNumber(value: number) {
@@ -41,6 +42,26 @@ function App() {
   const [showEmployeeModal, setShowEmployeeModal] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
   const [leaveStatus, setLeaveStatus] = useState<'all' | 'قيد الانتظار' | 'مقبولة' | 'مرفوضة'>('all')
+  const [companyName, setCompanyName] = useState(() => localStorage.getItem('smartPayrollCompanyName') || 'Smart Payroll')
+  const [branches, setBranches] = useState(() => {
+    const savedBranches = localStorage.getItem('smartPayrollBranches')
+    if (!savedBranches) return ['الفرع الرئيسي', 'فرع القاهرة', 'فرع الجيزة', 'فرع الإسكندرية']
+    try {
+      const parsed = JSON.parse(savedBranches)
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed as string[] : ['الفرع الرئيسي']
+    } catch {
+      return ['الفرع الرئيسي']
+    }
+  })
+  const [settingsSaved, setSettingsSaved] = useState(false)
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollCompanyName', companyName)
+  }, [companyName])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollBranches', JSON.stringify(branches))
+  }, [branches])
 
   const filteredEmployees = useMemo(
     () => employees.filter((employee) => `${employee.name} ${employee.role} ${employee.department} ${employee.branch}`.includes(search)),
@@ -59,7 +80,7 @@ function App() {
     if (!name) return
     const role = String(form.get('role') || 'موظف')
     const department = String(form.get('department') || 'عام')
-    const branch = String(form.get('branch') || 'الفرع الرئيسي')
+    const branch = String(form.get('branch') || branches[0] || 'الفرع الرئيسي')
     const salary = Number(form.get('salary') || 0)
     if (editingEmployee) {
       setEmployees((current) => current.map((employee) => employee.id === editingEmployee.id
@@ -92,7 +113,7 @@ function App() {
         <div className="brand">
           <div className="brand-mark">SP</div>
           <div>
-            <strong>Smart Payroll</strong>
+            <strong>{companyName}</strong>
             <span>نظام الموارد البشرية</span>
           </div>
         </div>
@@ -112,7 +133,7 @@ function App() {
             <strong>محمد عزام</strong>
             <span>مدير النظام</span>
           </div>
-          <button className="icon-button" title="الإعدادات">⚙</button>
+          <button className="icon-button" title="الإعدادات" onClick={() => setPage('settings')}>⚙</button>
         </div>
       </aside>
 
@@ -269,6 +290,46 @@ function App() {
             </div>
           </div>
         )}
+
+        {page === 'settings' && (
+          <div className="content">
+            <form
+              className="card settings-card"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const form = new FormData(event.currentTarget)
+                const nextCompanyName = String(form.get('companyName') || '').trim()
+                const nextBranches = String(form.get('branches') || '')
+                  .split('\n')
+                  .map((branch) => branch.trim())
+                  .filter(Boolean)
+                if (!nextCompanyName || nextBranches.length === 0) return
+                setCompanyName(nextCompanyName)
+                setBranches(nextBranches)
+                setSettingsSaved(true)
+              }}
+            >
+              <div className="card-header">
+                <div><h2>بيانات الشركة والفروع</h2><p>عرّف اسم الشركة والفروع المتاحة لربط الموظفين</p></div>
+              </div>
+              <div className="settings-form">
+                <label>اسم الشركة<input name="companyName" required defaultValue={companyName} /></label>
+                <label>الفروع
+                  <textarea
+                    name="branches"
+                    required
+                    defaultValue={branches.join('\n')}
+                    rows={7}
+                    placeholder={'الفرع الرئيسي\nفرع القاهرة\nفرع الإسكندرية'}
+                  />
+                  <small>ضع اسم فرع واحد في كل سطر.</small>
+                </label>
+                {settingsSaved && <div className="settings-success">تم حفظ بيانات الشركة والفروع.</div>}
+                <div className="modal-actions"><button className="primary-button" type="submit">حفظ الإعدادات</button></div>
+              </div>
+            </form>
+          </div>
+        )}
       </main>
 
       {showEmployeeModal && (
@@ -279,7 +340,11 @@ function App() {
               <label>اسم الموظف<input name="name" required defaultValue={editingEmployee?.name || ''} placeholder="مثال: ليلى أحمد" /></label>
               <label>المسمى الوظيفي<input name="role" required defaultValue={editingEmployee?.role || ''} placeholder="مثال: محاسب" /></label>
               <label>القسم<select name="department" defaultValue={editingEmployee?.department || 'التكنولوجيا'}><option>التكنولوجيا</option><option>المالية</option><option>المبيعات</option><option>الموارد البشرية</option><option>عام</option></select></label>
-              <label>الفرع<select name="branch" required defaultValue={editingEmployee?.branch || 'الفرع الرئيسي'}><option>الفرع الرئيسي</option><option>فرع القاهرة</option><option>فرع الجيزة</option><option>فرع الإسكندرية</option></select></label>
+              <label>الفرع
+                <select name="branch" required defaultValue={editingEmployee?.branch || branches[0]}>
+                  {branches.map((branch) => <option key={branch}>{branch}</option>)}
+                </select>
+              </label>
               <label>الراتب الأساسي<input name="salary" required type="number" min="0" defaultValue={editingEmployee?.salary || ''} placeholder="8000" /></label>
               <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => { setShowEmployeeModal(false); setEditingEmployee(null) }}>إلغاء</button><button className="primary-button" type="submit">{editingEmployee ? 'حفظ التعديلات' : 'إضافة الموظف'}</button></div>
             </form>
