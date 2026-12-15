@@ -95,6 +95,9 @@ function calculateAdjustmentAmount(employee: Employee, unit: 'يوم' | 'ساع�
 
 function App() {
   const [page, setPage] = useState<Page>('overview')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    localStorage.getItem('smartPayrollSidebarCollapsed') === 'true',
+  )
   const [employees, setEmployees] = useState<Employee[]>(employeesSeed)
   const [search, setSearch] = useState('')
   const [showEmployeeModal, setShowEmployeeModal] = useState(false)
@@ -151,6 +154,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
   }, [attendanceRecords])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollSidebarCollapsed', String(sidebarCollapsed))
+  }, [sidebarCollapsed])
 
   useEffect(() => {
     localStorage.setItem('smartPayrollAttendanceFilters', JSON.stringify({
@@ -470,7 +477,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell" dir="rtl">
+    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} dir="rtl">
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">SP</div>
@@ -478,6 +485,14 @@ function App() {
             <strong>{companyName}</strong>
             <span>نظام الموارد البشرية</span>
           </div>
+          <button
+            type="button"
+            className="sidebar-toggle"
+            title={sidebarCollapsed ? 'إظهار الشريط الجانبي' : 'إخفاء الشريط الجانبي'}
+            onClick={() => setSidebarCollapsed((current) => !current)}
+          >
+            {sidebarCollapsed ? '‹' : '›'}
+          </button>
         </div>
 
         <nav>
