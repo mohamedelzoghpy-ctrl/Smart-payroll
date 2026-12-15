@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import * as XLSX from '@e965/xlsx'
 import './App.css'
 
-type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'payroll' | 'settings'
+type Page = 'overview' | 'employees' | 'attendance' | 'leaves' | 'advances' | 'payroll' | 'settings'
 
 type Employee = {
   id: number
@@ -28,6 +28,14 @@ type PayrollAdjustment = {
   amount: number
 }
 
+type EmployeeAdvance = {
+  id: number
+  employeeId: number
+  amount: number
+  date: string
+  notes: string
+}
+
 const employeesSeed: Employee[] = [
   { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, extra: 400, advances: 500, deductions: 250, status: 'نشط', initials: 'أم' },
   { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, extra: 300, advances: 300, deductions: 150, status: 'نشط', initials: 'سع' },
@@ -41,6 +49,7 @@ const navItems: { id: Page; label: string; icon: string }[] = [
   { id: 'employees', label: 'الموظفون', icon: '♙' },
   { id: 'attendance', label: 'الحضور والانصراف', icon: '◷' },
   { id: 'leaves', label: 'الإضافي والخصومات', icon: '±' },
+  { id: 'advances', label: 'السلف', icon: '¤' },
   { id: 'payroll', label: 'المرتبات', icon: '₪' },
   { id: 'settings', label: 'الإعدادات', icon: '⚙' },
 ]
@@ -133,6 +142,13 @@ function App() {
       return []
     }
   })
+  const [advances, setAdvances] = useState<EmployeeAdvance[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('smartPayrollAdvances') || '[]') as EmployeeAdvance[]
+    } catch {
+      return []
+    }
+  })
 
   useEffect(() => {
     localStorage.setItem('smartPayrollAttendance', JSON.stringify(attendanceRecords))
@@ -149,6 +165,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('smartPayrollAdjustments', JSON.stringify(adjustments))
   }, [adjustments])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollAdvances', JSON.stringify(advances))
+  }, [advances])
 
   useEffect(() => {
     localStorage.setItem('smartPayrollCompanyName', companyName)
@@ -194,13 +214,21 @@ function App() {
       }),
       { extra: 0, deduction: 0 },
     )
+  const getAdvanceTotal = (employee: Employee) => advances
+    .filter((item) =>
+      item.employeeId === employee.id &&
+      item.date >= payrollStartDate &&
+      item.date <= payrollEndDate,
+    )
+    .reduce((total, item) => total + item.amount, 0)
   const getPayrollDue = (employee: Employee) =>
     getEmployeeDue(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) +
     getAdjustmentTotals(employee).extra
   const getPayrollNet = (employee: Employee) =>
     getEmployeeNet(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26) +
     getAdjustmentTotals(employee).extra -
-    getAdjustmentTotals(employee).deduction
+    getAdjustmentTotals(employee).deduction -
+    getAdvanceTotal(employee)
 
   const netPayroll = employees.reduce((total, employee) => total + getPayrollNet(employee), 0)
 
@@ -726,7 +754,7 @@ function App() {
             <section className="stats-grid">
               <StatCard label="إجمالي الأساسي" value={`${formatNumber(employees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م`} detail="الرواتب الأساسية" icon="₪" tone="blue" />
               <StatCard label="المستحقات" value={`${formatNumber(employees.reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م`} detail="بعد احتساب الحضور" icon="+" tone="green" />
-              <StatCard label="السلف والخصومات" value={`${formatNumber(employees.reduce((sum, employee) => sum + (Number.isFinite(employee.advances) ? employee.advances : 0) + (Number.isFinite(employee.deductions) ? employee.deductions : 0), 0))} ج.م`} detail="إجمالي الاستقطاعات" icon="−" tone="orange" />
+              <StatCard label="السلف والخصومات" value={`${formatNumber(employees.reduce((sum, employee) => sum + getAdvanceTotal(employee) + getAdjustmentTotals(employee).deduction, 0))} ج.م`} detail="إجمالي الاستقطاعات" icon="−" tone="orange" />
               <StatCard label="الصافي للدفع" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="جاهز للمراجعة" icon="✓" tone="violet" />
             </section>
             <div className="payroll-filter">
@@ -787,7 +815,7 @@ function App() {
                           <span>{getPayrollWorkDays(employee)} يومًا</span>
                           <span>{formatNumber(getPayrollDue(employee))} ج.م</span>
                           <span>{formatNumber(Number.isFinite(employee.extra) ? employee.extra : 0)} ج.م</span>
-                          <span>{formatNumber(Number.isFinite(employee.advances) ? employee.advances : 0)} ج.م</span>
+                          <span>{formatNumber(getAdvanceTotal(employee))} ج.م</span>
                           <span>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</span>
                           <strong>{formatNumber(getPayrollNet(employee))} ج.م</strong>
                         </div>
@@ -797,6 +825,76 @@ function App() {
                   </div>
                 )
               })}
+            </div>
+          </div>
+        )}
+
+        {page === 'advances' && (
+          <div className="content">
+            <form
+              className="card adjustment-form-card"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const form = new FormData(event.currentTarget)
+                const employeeName = String(form.get('employeeName') || '').trim()
+                const employee = employees.find((item) =>
+                  `${item.name} - ${item.branch}` === employeeName || item.name === employeeName,
+                )
+                const amount = Number(form.get('amount'))
+                const date = String(form.get('date'))
+                const notes = String(form.get('notes') || '').trim()
+                if (!employee || !Number.isFinite(amount) || amount <= 0 || !date) return
+                setAdvances((current) => [
+                  ...current,
+                  { id: Date.now(), employeeId: employee.id, amount, date, notes },
+                ])
+                event.currentTarget.reset()
+              }}
+            >
+              <div className="card-header">
+                <div><h2>تسجيل سلفة موظف</h2><p>تسجل السلفة وتظهر آليًا في خانة السلف بالمرتبات</p></div>
+              </div>
+              <div className="adjustment-form-grid advances-form-grid">
+                <label>الموظف
+                  <input name="employeeName" list="advanceEmployeeNames" required autoComplete="off" placeholder="ابحث باسم الموظف" />
+                  <datalist id="advanceEmployeeNames">
+                    {employees.map((employee) => (
+                      <option key={employee.id} value={`${employee.name} - ${employee.branch}`} />
+                    ))}
+                  </datalist>
+                </label>
+                <label>مبلغ السلفة<input name="amount" type="number" min="1" required placeholder="1000" /></label>
+                <label>تاريخ السلفة<input name="date" type="date" required /></label>
+                <label>ملاحظات<input name="notes" placeholder="اختياري" /></label>
+                <button type="submit" className="primary-button adjustment-submit">حفظ السلفة</button>
+              </div>
+            </form>
+
+            <div className="card adjustment-table-card">
+              <div className="adjustment-table-header">
+                <h2>سجل السلف</h2>
+                <p>{advances.length} سلفة</p>
+              </div>
+              <div className="adjustment-table-scroll">
+                <table className="adjustment-table">
+                  <thead><tr><th>الموظف</th><th>التاريخ</th><th>المبلغ</th><th>الملاحظات</th><th /></tr></thead>
+                  <tbody>
+                    {advances.map((item) => {
+                      const employee = employees.find((person) => person.id === item.employeeId)
+                      return (
+                        <tr key={item.id}>
+                          <td>{employee?.name || 'موظف محذوف'}</td>
+                          <td>{item.date}</td>
+                          <td><strong>{formatNumber(item.amount)} ج.م</strong></td>
+                          <td>{item.notes || '—'}</td>
+                          <td><button type="button" className="remove-adjustment-button" title="حذف السلفة" onClick={() => setAdvances((current) => current.filter((record) => record.id !== item.id))}>×</button></td>
+                        </tr>
+                      )
+                    })}
+                    {advances.length === 0 && <tr><td colSpan={5} className="empty-state">لا توجد سلف مسجلة</td></tr>}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
