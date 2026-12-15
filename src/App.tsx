@@ -57,16 +57,17 @@ function toLocalDateKey(date: Date) {
   return `${year}-${month}-${day}`
 }
 
-function getEmployeeDue(employee: Employee) {
-  const workDays = Number.isFinite(employee.workDays) ? employee.workDays : 26
+function getEmployeeDue(employee: Employee, workDaysOverride?: number, periodDays = 26) {
+  const workDays = workDaysOverride ?? (Number.isFinite(employee.workDays) ? employee.workDays : 26)
   const extra = Number.isFinite(employee.extra) ? employee.extra : 0
-  return Math.round(employee.salary * Math.min(Math.max(workDays, 0), 26) / 26) + extra
+  const safePeriodDays = Math.max(periodDays, 1)
+  return Math.round(employee.salary * Math.min(Math.max(workDays, 0), safePeriodDays) / safePeriodDays) + extra
 }
 
-function getEmployeeNet(employee: Employee) {
+function getEmployeeNet(employee: Employee, workDaysOverride?: number, periodDays = 26) {
   const advances = Number.isFinite(employee.advances) ? employee.advances : 0
   const deductions = Number.isFinite(employee.deductions) ? employee.deductions : 0
-  return getEmployeeDue(employee) - advances - deductions
+  return getEmployeeDue(employee, workDaysOverride, periodDays) - advances - deductions
 }
 
 function App() {
@@ -130,9 +131,24 @@ function App() {
     [employees, search],
   )
 
+  const payrollPeriodDates = getDateRange(payrollStartDate, payrollEndDate)
+  const getPayrollWorkDays = (employee: Employee) => {
+    const recordedDays = payrollPeriodDates.filter(
+      (date) => attendanceRecords[`${employee.id}-${toLocalDateKey(date)}`] === true,
+    ).length
+    const hasAttendanceData = payrollPeriodDates.some(
+      (date) => Object.prototype.hasOwnProperty.call(attendanceRecords, `${employee.id}-${toLocalDateKey(date)}`),
+    )
+    return hasAttendanceData ? recordedDays : (Number.isFinite(employee.workDays) ? employee.workDays : payrollPeriodDates.length)
+  }
+  const getPayrollDue = (employee: Employee) =>
+    getEmployeeDue(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26)
+  const getPayrollNet = (employee: Employee) =>
+    getEmployeeNet(employee, getPayrollWorkDays(employee), payrollPeriodDates.length || 26)
+
   const netPayroll = useMemo(
-    () => employees.reduce((total, employee) => total + getEmployeeNet(employee), 0),
-    [employees],
+    () => employees.reduce((total, employee) => total + getPayrollNet(employee), 0),
+    [employees, payrollStartDate, payrollEndDate, attendanceRecords],
   )
 
   const addEmployee = (event: React.FormEvent<HTMLFormElement>) => {
@@ -573,7 +589,7 @@ function App() {
           <div className="content">
             <section className="stats-grid">
               <StatCard label="إجمالي الأساسي" value={`${formatNumber(employees.reduce((sum, employee) => sum + employee.salary, 0))} ج.م`} detail="الرواتب الأساسية" icon="₪" tone="blue" />
-              <StatCard label="المستحقات" value={`${formatNumber(employees.reduce((sum, employee) => sum + getEmployeeDue(employee), 0))} ج.م`} detail="بعد احتساب أيام العمل" icon="+" tone="green" />
+              <StatCard label="المستحقات" value={`${formatNumber(employees.reduce((sum, employee) => sum + getPayrollDue(employee), 0))} ج.م`} detail="بعد احتساب الحضور" icon="+" tone="green" />
               <StatCard label="السلف والخصومات" value={`${formatNumber(employees.reduce((sum, employee) => sum + (Number.isFinite(employee.advances) ? employee.advances : 0) + (Number.isFinite(employee.deductions) ? employee.deductions : 0), 0))} ج.م`} detail="إجمالي الاستقطاعات" icon="−" tone="orange" />
               <StatCard label="الصافي للدفع" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="جاهز للمراجعة" icon="✓" tone="violet" />
             </section>
@@ -613,7 +629,7 @@ function App() {
               {(selectedPayrollBranch === 'الكل' ? branches : branches.filter((branch) => branch === selectedPayrollBranch)).map((branch) => {
                 const branchEmployees = employees.filter((employee) => employee.branch === branch)
                 const branchBasic = branchEmployees.reduce((sum, employee) => sum + employee.salary, 0)
-                const branchNet = branchEmployees.reduce((sum, employee) => sum + getEmployeeNet(employee), 0)
+                const branchNet = branchEmployees.reduce((sum, employee) => sum + getPayrollNet(employee), 0)
                 return (
                   <div className="card branch-payroll-card" key={branch}>
                     <div className="branch-payroll-header">
@@ -632,12 +648,12 @@ function App() {
                         <div className="table-row full" key={employee.id}>
                           <EmployeeIdentity employee={employee} />
                           <span>{formatNumber(employee.salary)} ج.م</span>
-                          <span>{Number.isFinite(employee.workDays) ? employee.workDays : 26} يومًا</span>
-                          <span>{formatNumber(getEmployeeDue(employee))} ج.م</span>
+                          <span>{getPayrollWorkDays(employee)} يومًا</span>
+                          <span>{formatNumber(getPayrollDue(employee))} ج.م</span>
                           <span>{formatNumber(Number.isFinite(employee.extra) ? employee.extra : 0)} ج.م</span>
                           <span>{formatNumber(Number.isFinite(employee.advances) ? employee.advances : 0)} ج.م</span>
                           <span>{formatNumber(Number.isFinite(employee.deductions) ? employee.deductions : 0)} ج.م</span>
-                          <strong>{formatNumber(getEmployeeNet(employee))} ج.م</strong>
+                          <strong>{formatNumber(getPayrollNet(employee))} ج.م</strong>
                         </div>
                       ))}
                       {branchEmployees.length === 0 && <div className="empty-state">لا يوجد موظفون مرتبطون بهذا الفرع</div>}
