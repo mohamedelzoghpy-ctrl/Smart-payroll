@@ -140,6 +140,14 @@ function App() {
   const [selectedPayrollBranch, setSelectedPayrollBranch] = useState('الكل')
   const [payrollStartDate, setPayrollStartDate] = useState('2026-12-01')
   const [payrollEndDate, setPayrollEndDate] = useState('2026-12-31')
+  const [payrollArchives, setPayrollArchives] = useState<Record<string, unknown>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('smartPayrollArchives') || '{}')
+    } catch {
+      return {}
+    }
+  })
+  const [payrollPeriodStatus, setPayrollPeriodStatus] = useState('')
   const [attendanceBranch, setAttendanceBranch] = useState(branches[0] || 'الفرع الرئيسي')
   const [attendanceStartDate, setAttendanceStartDate] = useState('2026-12-01')
   const [attendanceEndDate, setAttendanceEndDate] = useState('2026-12-31')
@@ -210,6 +218,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem('smartPayrollWorkDaysPerMonth', String(workDaysPerMonth))
   }, [workDaysPerMonth])
+
+  useEffect(() => {
+    localStorage.setItem('smartPayrollArchives', JSON.stringify(payrollArchives))
+  }, [payrollArchives])
 
   const filteredEmployees = useMemo(
     () => employees.filter((employee) => {
@@ -288,6 +300,53 @@ function App() {
     ? employees
     : employees.filter((employee) => employee.branch === selectedPayrollBranch)
   const netPayroll = payrollStatsEmployees.reduce((total, employee) => total + getPayrollNet(employee), 0)
+  const currentPeriodKey = `${payrollStartDate}_${payrollEndDate}_${selectedPayrollBranch}`
+  const isPayrollPeriodClosed = Boolean(payrollArchives[currentPeriodKey])
+
+  const closePayrollPeriod = () => {
+    if (isPayrollPeriodClosed) {
+      setPayrollPeriodStatus('هذه الفترة مؤرشفة ومغلقة بالفعل.')
+      return
+    }
+    const periodRows = payrollStatsEmployees.map((employee) => ({
+      employeeId: employee.id,
+      name: employee.name,
+      branch: employee.branch,
+      salary: employee.salary,
+      workDays: getPayrollWorkDays(employee),
+      due: getPayrollDue(employee),
+      extra: getAdjustmentTotals(employee).extra,
+      advance: getAdvanceTotal(employee),
+      deduction: getAdjustmentTotals(employee).deduction,
+      net: getPayrollNet(employee),
+      notes: employee.notes || '',
+    }))
+    setPayrollArchives((current) => ({
+      ...current,
+      [currentPeriodKey]: {
+        startDate: payrollStartDate,
+        endDate: payrollEndDate,
+        branch: selectedPayrollBranch,
+        closedAt: new Date().toISOString(),
+        totalNet: periodRows.reduce((sum, row) => sum + row.net, 0),
+        rows: periodRows,
+      },
+    }))
+    setPayrollPeriodStatus('تم إغلاق الفترة وأرشفة بياناتها بنجاح.')
+  }
+
+  const startNextPayrollPeriod = () => {
+    const end = new Date(`${payrollEndDate}T00:00:00`)
+    if (Number.isNaN(end.getTime())) return
+    const nextStart = new Date(end)
+    nextStart.setDate(nextStart.getDate() + 1)
+    const nextEnd = new Date(nextStart)
+    nextEnd.setMonth(nextEnd.getMonth() + 1)
+    nextEnd.setDate(nextEnd.getDate() - 1)
+    setPayrollStartDate(toLocalDateKey(nextStart))
+    setPayrollEndDate(toLocalDateKey(nextEnd))
+    setPayrollPeriodStatus('تم إنشاء فترة مرتبات جديدة.')
+  }
   const previewAdjustmentEmployee = employees.find((employee) =>
     `${employee.name} - ${employee.branch}` === adjustmentEmployeeName ||
     employee.name === adjustmentEmployeeName,
@@ -911,7 +970,12 @@ function App() {
                 />
               </div>
               <button type="button" className="secondary-button payroll-print-button" onClick={() => setShowPayrollPrintPreview(true)}>▣ طباعة بيان المرتبات</button>
+              <div className="payroll-period-actions">
+                <button type="button" className="secondary-button" disabled={isPayrollPeriodClosed} onClick={closePayrollPeriod}>إغلاق وأرشفة الفترة</button>
+                <button type="button" className="primary-button" onClick={startNextPayrollPeriod}>بدء فترة جديدة</button>
+              </div>
             </div>
+            {payrollPeriodStatus && <div className={isPayrollPeriodClosed ? 'settings-success payroll-period-status' : 'import-message payroll-period-status'}>{payrollPeriodStatus}</div>}
             <div className="payroll-by-branch">
               {(selectedPayrollBranch === 'الكل' ? branches : branches.filter((branch) => branch === selectedPayrollBranch)).map((branch) => {
                 const branchEmployees = employees.filter((employee) => employee.branch === branch)
