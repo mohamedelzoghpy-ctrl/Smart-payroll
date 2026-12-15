@@ -909,7 +909,7 @@ function App() {
                     <option>دفعات</option>
                   </select>
                 </label>
-                <label>عدد الدفعات<input name="installmentCount" type="number" min="2" max="60" defaultValue="2" /></label>
+                <label>عدد الدفعات<input name="installmentCount" type="text" inputMode="numeric" pattern="[0-9]*" defaultValue="2" placeholder="اكتب عدد الدفعات" /></label>
                 <label>تاريخ بدء الخصم<input name="startDeductionDate" type="date" /></label>
                 <label>ملاحظات<input name="notes" placeholder="اختياري" /></label>
                 <button type="submit" className="primary-button adjustment-submit">حفظ السلفة</button>
