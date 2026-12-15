@@ -50,6 +50,13 @@ type PayrollEmployeeStatus = {
   reason: string
 }
 
+type CarriedPayrollBalance = {
+  employeeId: number
+  periodKey: string
+  amount: number
+  reason: string
+}
+
 const employeesSeed: Employee[] = [
   { id: 1, name: 'أحمد محمد', department: 'التكنولوجيا', branch: 'الفرع الرئيسي', salary: 12500, workDays: 26, extra: 400, advances: 500, deductions: 250, status: 'نشط', initials: 'أم', notes: '' },
   { id: 2, name: 'سارة علي', department: 'المبيعات', branch: 'فرع القاهرة', salary: 9800, workDays: 24, extra: 300, advances: 300, deductions: 150, status: 'نشط', initials: 'سع', notes: '' },
@@ -164,6 +171,13 @@ function App() {
       return []
     }
   })
+  const [carriedBalances, setCarriedBalances] = useState<CarriedPayrollBalance[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('smartPayrollCarriedBalances') || '[]')
+    } catch {
+      return []
+    }
+  })
   const [attendanceBranch, setAttendanceBranch] = useState(branches[0] || 'الفرع الرئيسي')
   const [attendanceStartDate, setAttendanceStartDate] = useState('2026-12-01')
   const [attendanceEndDate, setAttendanceEndDate] = useState('2026-12-31')
@@ -243,6 +257,10 @@ function App() {
     localStorage.setItem('smartPayrollEmployeeStatuses', JSON.stringify(payrollEmployeeStatuses))
   }, [payrollEmployeeStatuses])
 
+  useEffect(() => {
+    localStorage.setItem('smartPayrollCarriedBalances', JSON.stringify(carriedBalances))
+  }, [carriedBalances])
+
   const filteredEmployees = useMemo(
     () => employees.filter((employee) => {
       const matchesName = `${employee.name} ${employee.department} ${employee.branch}`
@@ -313,7 +331,7 @@ function App() {
   const getPayrollNet = (employee: Employee) => {
     const baseDue = getEmployeeDue(employee, getPayrollWorkDays(employee), workDaysPerMonth)
     const totals = getAdjustmentTotals(employee)
-    return baseDue + totals.extra - totals.deduction - getAdvanceTotal(employee)
+    return baseDue + totals.extra - totals.deduction - getAdvanceTotal(employee) + getCarriedBalance(employee.id)
   }
 
   const payrollStatsEmployees = selectedPayrollBranch === 'الكل'
@@ -326,6 +344,10 @@ function App() {
     payrollEmployeeStatuses.find(
       (item) => item.employeeId === employeeId && item.periodKey === currentPeriodKey,
     )
+  const getCarriedBalance = (employeeId: number) =>
+    carriedBalances
+      .filter((item) => item.employeeId === employeeId)
+      .reduce((sum, item) => sum + item.amount, 0)
   const updatePayrollEmployeeStatus = (
     employeeId: number,
     status: PayrollEmployeeStatus['status'],
@@ -337,6 +359,19 @@ function App() {
       ...current.filter((item) => !(item.employeeId === employeeId && item.periodKey === currentPeriodKey)),
       { employeeId, periodKey: currentPeriodKey, status, paidAmount, paidDate, reason },
     ])
+    if (status === 'مصروف' && paidAmount > 0) {
+      let remainingPaidAmount = paidAmount
+      setCarriedBalances((current) =>
+        current
+          .map((item) => {
+            if (item.employeeId !== employeeId || remainingPaidAmount <= 0) return item
+            const settledAmount = Math.min(item.amount, remainingPaidAmount)
+            remainingPaidAmount -= settledAmount
+            return { ...item, amount: item.amount - settledAmount }
+          })
+          .filter((item) => item.amount > 0),
+      )
+    }
   }
 
   const closePayrollPeriod = () => {
@@ -344,12 +379,19 @@ function App() {
       setPayrollPeriodStatus('هذه الفترة مؤرشفة ومغلقة بالفعل.')
       return
     }
-    const suspendedEmployees = payrollStatsEmployees.filter((employee) =>
-      getPayrollEmployeeStatus(employee.id)?.status === 'معلق',
-    )
-    if (suspendedEmployees.length > 0) {
-      setPayrollPeriodStatus(`لا يمكن إغلاق الفترة؛ يوجد ${suspendedEmployees.length} موظفًا بحالة معلق.`)
-      return
+    const suspendedBalances: CarriedPayrollBalance[] = payrollStatsEmployees
+      .filter((employee) => getPayrollEmployeeStatus(employee.id)?.status === 'معلق')
+      .map((employee) => {
+        const status = getPayrollEmployeeStatus(employee.id)
+        return {
+          employeeId: employee.id,
+          periodKey: currentPeriodKey,
+          amount: Math.max(getPayrollNet(employee) - getCarriedBalance(employee.id), 0),
+          reason: status?.reason || 'لم يتم الصرف',
+        }
+      })
+    if (suspendedBalances.length > 0) {
+      setCarriedBalances((current) => [...current, ...suspendedBalances])
     }
     const periodRows = payrollStatsEmployees.map((employee) => ({
       employeeId: employee.id,
@@ -375,7 +417,11 @@ function App() {
         rows: periodRows,
       },
     }))
-    setPayrollPeriodStatus('تم إغلاق الفترة وأرشفة بياناتها بنجاح.')
+    setPayrollPeriodStatus(
+      suspendedBalances.length > 0
+        ? `تم إغلاق الفترة وأرشفة بياناتها، وتم ترحيل ${suspendedBalances.length} صرف معلق إلى الفترة القادمة.`
+        : 'تم إغلاق الفترة وأرشفة بياناتها بنجاح.',
+    )
   }
 
   const startNextPayrollPeriod = () => {
@@ -1037,7 +1083,7 @@ function App() {
                       </div>
                     </div>
                     <div className="employee-table-card payroll-table">
-                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>أيام العمل</span><span>المستحق</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span><span>حالة الصرف</span><span>الملاحظات</span></div>
+                      <div className="table-header"><span>الموظف</span><span>الراتب</span><span>أيام العمل</span><span>المستحق</span><span>الإضافي</span><span>السلف</span><span>الخصومات</span><span>صافي الراتب</span><span>رصيد مرحل</span><span>حالة الصرف</span><span>الملاحظات</span></div>
                       {branchEmployees.map((employee) => (
                         <div className="table-row full" key={employee.id}>
                           <EmployeeIdentity employee={employee} />
@@ -1048,6 +1094,7 @@ function App() {
                           <span>{formatNumber(getAdvanceTotal(employee))} ج.م</span>
                           <span>{formatNumber(getAdjustmentTotals(employee).deduction)} ج.م</span>
                           <strong>{formatNumber(getPayrollNet(employee))} ج.م</strong>
+                          <span className="carried-balance">{formatNumber(getCarriedBalance(employee.id))} ج.م</span>
                           <select
                             className="payroll-status-select"
                             value={getPayrollEmployeeStatus(employee.id)?.status || 'مستحق للصرف'}
@@ -1346,7 +1393,7 @@ function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>الملاحظات</th>
+                          <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>رصيد مرحل</th><th>الملاحظات</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1360,6 +1407,7 @@ function App() {
                             <td>{formatNumber(getAdvanceTotal(employee))} ج.م</td>
                             <td>{formatNumber(getAdjustmentTotals(employee).deduction)} ج.م</td>
                             <td><strong>{formatNumber(getPayrollNet(employee))} ج.م</strong></td>
+                            <td>{formatNumber(getCarriedBalance(employee.id))} ج.م</td>
                             <td>{employee.notes || '—'}</td>
                           </tr>
                         ))}
@@ -1374,6 +1422,7 @@ function App() {
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdvanceTotal(employee), 0))} ج.م</td>
                           <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getAdjustmentTotals(employee).deduction, 0))} ج.م</td>
                           <td><strong>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getPayrollNet(employee), 0))} ج.م</strong></td>
+                          <td>{formatNumber(branchEmployees.reduce((sum, employee) => sum + getCarriedBalance(employee.id), 0))} ج.م</td>
                           <td>—</td>
                         </tr>
                       </tfoot>
@@ -1386,7 +1435,7 @@ function App() {
                 <table>
                   <thead>
                     <tr>
-                      <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>الملاحظات</th>
+                      <th>الموظف</th><th>الراتب</th><th>أيام العمل</th><th>المستحق</th><th>الإضافي</th><th>السلف</th><th>الخصومات</th><th>صافي الراتب</th><th>رصيد مرحل</th><th>الملاحظات</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1399,6 +1448,7 @@ function App() {
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdvanceTotal(employee), 0))} ج.م</td>
                       <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getAdjustmentTotals(employee).deduction, 0))} ج.م</td>
                       <td><strong>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getPayrollNet(employee), 0))} ج.م</strong></td>
+                      <td>{formatNumber(employees.filter((employee) => selectedPayrollBranch === 'الكل' || employee.branch === selectedPayrollBranch).reduce((sum, employee) => sum + getCarriedBalance(employee.id), 0))} ج.م</td>
                       <td>—</td>
                     </tr>
                   </tbody>
