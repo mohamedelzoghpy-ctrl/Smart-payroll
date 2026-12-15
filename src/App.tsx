@@ -54,6 +54,7 @@ function App() {
   })
   const [settingsSaved, setSettingsSaved] = useState(false)
   const [importMessage, setImportMessage] = useState('')
+  const [selectedPayrollBranch, setSelectedPayrollBranch] = useState('الكل')
 
   useEffect(() => {
     localStorage.setItem('smartPayrollCompanyName', companyName)
@@ -379,8 +380,19 @@ function App() {
               <StatCard label="الخصومات" value="12,680 ج.م" detail="ضرائب وتأمينات وسلف" icon="−" tone="orange" />
               <StatCard label="الصافي للدفع" value={`${formatNumber(Math.round(netPayroll))} ج.م`} detail="جاهز للمراجعة" icon="✓" tone="violet" />
             </section>
+            <div className="payroll-filter">
+              <label htmlFor="payrollBranch">الفرع</label>
+              <select
+                id="payrollBranch"
+                value={selectedPayrollBranch}
+                onChange={(event) => setSelectedPayrollBranch(event.target.value)}
+              >
+                <option>الكل</option>
+                {branches.map((branch) => <option key={branch}>{branch}</option>)}
+              </select>
+            </div>
             <div className="payroll-by-branch">
-              {branches.map((branch) => {
+              {(selectedPayrollBranch === 'الكل' ? branches : branches.filter((branch) => branch === selectedPayrollBranch)).map((branch) => {
                 const branchEmployees = employees.filter((employee) => employee.branch === branch)
                 const branchBasic = branchEmployees.reduce((sum, employee) => sum + employee.salary, 0)
                 const branchNet = Math.round(branchEmployees.reduce((sum, employee) => sum + employee.salary * 1.04, 0))
